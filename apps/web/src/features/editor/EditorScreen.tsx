@@ -492,7 +492,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               {isScrapbook && (
                 <div style={{ textAlign: 'center', marginBottom: 10 }}>
                   <div
-                    className="font-upright-serif"
+                    className="scrapbook-title"
                     style={{ fontSize: '1.1rem', color: '#2A1F1D' }}
                   >
                     Little Moments Journal

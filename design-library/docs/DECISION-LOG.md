@@ -103,3 +103,14 @@ Perubahan disetujui pengguna dalam sesi brainstorming redesign UI/UX (13 Novembe
 
 Atas permintaan langsung pengguna:
 - **Revisi `LOCK-14` (Jumlah Take/Pose Classic):** Selain pilihan `3 Pose` dan `4 Pose`, ditambahkan opsi cepat **`2 Pose`** serta fitur **`Kustom (Maks 8 Pose)`** dengan input angka manual (`1`–`8`) pada layar Pilih Frame (`FrameSelectScreen.tsx`) dan layar Kamera (`CameraScreen.tsx`), tersinkronisasi penuh hingga ke `@momentos/server`, Editor, dan Export Canvas 2D.
+
+# Aksen tipografi dan salju, 3 Desember 2026
+
+- Pengguna memilih opsi keempat dari pratinjau font. **Romance Delighter Bold** menggantikan Annabel pada aksen judul UI bersama Outfit untuk judul dan Plus Jakarta Sans untuk teks dan kontrol. Judul pada template foto Scrapbook tetap memakai Annabel dan tipografi ekspor mengikuti template yang sudah ada.
+- Salju pada mode siang musim dingin memakai kristal bercabang dan butiran lembut dalam beberapa lapisan, dengan ukuran, laju jatuh, dan simpangan angin yang bervariasi. Animasi mengikuti `prefers-reduced-motion` dan berhenti saat tab tersembunyi.
+
+## Momentos Clip, 3 Desember 2026
+
+- Nama publik menjadi **Momentos Clip** dengan aksen warna pada kata Clip. Kamera putih di beranda memakai latar [Jakarta oleh David Kristianto](https://unsplash.com/photos/the-sun-is-setting-over-a-city-with-tall-buildings-v3UJ5GMtb60) dan [Bandung oleh Abdul Ridwan](https://unsplash.com/photos/empty-city-street-lined-with-buildings-and-decorative-streetlights-ZQDbMDnimHI).
+- Katalog mendapat lima filter warna, lima overlay animasi yang digambar di kanvas, dan lima efek gestur. High-Five Link memerlukan dua peserta. Tipografi strip mengikuti template.
+- Pengguna dapat menyusun dua efek gestur dalam satu take Flipbook. Pergantian memakai posisi frame dengan aba-aba di layar. Pada Duo, Guest mengonfirmasi kesiapan sebelum mulai. Durasi take tetap target pengujian FLIP-TEST-01.

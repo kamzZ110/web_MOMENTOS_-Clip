@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Perbandingan font MOMENTOS</title>
+  <style>
+    @font-face { font-family: Outfit; src: url("ui-fonts/Outfit.ttf") format("truetype"); font-weight: 100 900; }
+    @font-face { font-family: "Plus Jakarta Sans"; src: url("ui-fonts/PlusJakartaSans.ttf") format("truetype"); font-weight: 200 800; }
+    @font-face { font-family: Annabel; src: url("../../font/annabel/annabel%201.ttf") format("truetype"); }
+    @font-face { font-family: "Del Rose"; src: url("../../font/del_rose/DelRose-Regular.ttf") format("truetype"); }
+    @font-face { font-family: "Modern Prestige"; src: url("../../font/modern_prestige/Modern%20Prestige%20DEMO.otf") format("opentype"); }
+    @font-face { font-family: "Romance Delighter"; src: url("../../font/romance_delighter/Romance%20Delighter%20Bold.ttf") format("truetype"); font-weight: 700; }
+    @font-face { font-family: "Pearlington Fragrances"; src: url("../../font/pearlington_fragrances/Pearlington%20Fragrances%20Bold.ttf") format("truetype"); font-weight: 700; }
+    @font-face { font-family: "Les Mystères de Paris"; src: url("../../font/les_mysteres_de_paris/Les%20Mysteres%20de%20Paris.ttf") format("truetype"); }
+    @font-face { font-family: "Christmas Faithful"; src: url("../../font/christmas_faithful/Christmas%20Faithful.ttf") format("truetype"); }
+    @font-face { font-family: "Christmas Calligraphy"; src: url("../../font/christmas_calligraphy/Christmas%20Calligraphy.ttf") format("truetype"); }
+
+    :root {
+      --paper: #faf7f2;
+      --ink: #18181b;
+      --muted: #52525b;
+      --berry: #a32c55;
+      --pink: #fceef3;
+      --line: #d9d0cb;
+      --heading: Outfit, sans-serif;
+      --body: "Plus Jakarta Sans", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 400 15px/1.55 var(--body); }
+    h1, h2, h3, p { margin: 0; }
+    img { display: block; max-width: 100%; }
+    main { max-width: 1376px; margin-inline: auto; padding: 32px 42px 36px; }
+    .intro {
+      display: grid;
+      grid-template-columns: 1fr 232px;
+      align-items: center;
+      gap: 26px;
+      padding: 8px 0 25px;
+      border-bottom: 1px solid var(--line);
+    }
+    .brand { margin-bottom: 4px; color: var(--berry); font: 500 16px/1.4 var(--heading); }
+    h1 { font: 500 clamp(2.65rem, 5.1vw, 4.5rem)/1.02 var(--heading); letter-spacing: -.05em; }
+    .intro-copy > p:last-child { max-width: 650px; margin-top: 13px; color: var(--muted); }
+    .intro-image {
+      position: relative;
+      display: grid;
+      grid-template-columns: 136px 62px;
+      justify-content: center;
+      align-items: center;
+      gap: 5px;
+      min-height: 147px;
+      background: radial-gradient(#bd9da052 .75px, transparent .75px) 0 0 / 8px 8px, var(--pink);
+      border: 1px solid #f0dce3;
+      border-radius: 9px;
+    }
+    .camera, .photo-strip { height: auto; }
+    .camera { position: relative; z-index: 1; transform: rotate(-8deg); }
+    .photo-strip {
+      border: 3px solid white;
+      border-radius: 2px;
+      transform: rotate(8deg);
+      box-shadow: 1px 4px 10px #36212d30;
+      margin-left: -5px;
+    }
+    .group { margin-top: 19px; }
+    .group h2 { margin-bottom: 9px; font: 500 21px/1.3 var(--heading); }
+    .samples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .sample {
+      min-width: 0;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    .sample.recommended { border-color: #b43d66; }
+    .sample-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      column-gap: 14px;
+      row-gap: 2px;
+      padding: 9px 16px;
+      border-bottom: 1px solid #eee7e3;
+      background: #fdfbf8;
+      border-radius: 9px 9px 0 0;
+    }
+    .recommended .sample-header { background: var(--pink); border-bottom-color: #f1d8e2; }
+    .family { font: 500 18px/1.3 var(--heading); }
+    .role { color: var(--muted); font-size: 12px; }
+    .recommended .role { color: var(--berry); font-weight: 700; }
+    .specimen { padding: 9px 16px 12px; text-align: center; }
+    .hero {
+      font: 500 clamp(1.4rem, 2.6vw, 2.1rem)/1.05 var(--heading);
+      letter-spacing: -.032em;
+    }
+    .display {
+      display: block;
+      width: fit-content;
+      max-width: 100%;
+      margin-inline: auto;
+      padding-inline: .1em;
+      color: var(--berry);
+      line-height: 1.17;
+      font-family: var(--accent);
+      font-size: clamp(1.75rem, 4.2vw, var(--display-size, 2.9rem));
+      font-weight: var(--display-weight, 400);
+      letter-spacing: normal;
+      text-wrap: balance;
+    }
+    .body-sample { margin-top: 3px; color: var(--muted); font-size: 13px; }
+    .cta {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 4px 12px;
+      background: var(--pink);
+      border: 1px solid var(--ink);
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 650;
+    }
+    .annabel { --accent: Annabel; --display-size: 2.5rem; }
+    .del-rose { --accent: "Del Rose"; --display-size: 3.25rem; }
+    .modern { --accent: "Modern Prestige"; --display-size: 2.7rem; }
+    .romance { --accent: "Romance Delighter"; --display-weight: 700; --display-size: 3rem; }
+    .pearlington { --accent: "Pearlington Fragrances"; --display-weight: 700; --display-size: 3rem; }
+    .les-mysteres { --accent: "Les Mystères de Paris"; --display-size: 2.7rem; }
+    .les-mysteres .display { margin-block: 8px 4px; }
+    .faithful { --accent: "Christmas Faithful"; --display-size: 2.7rem; }
+    .calligraphy { --accent: "Christmas Calligraphy"; --display-size: 2.85rem; }
+
+    @media (max-width: 800px) {
+      main { padding: 23px 22px 28px; }
+      .intro { grid-template-columns: 1fr 155px; }
+      .intro-image { grid-template-columns: 89px 42px; min-height: 111px; }
+      .display { font-size: clamp(1.65rem, 4.7vw, var(--display-size, 2.9rem)); }
+    }
+    @media (max-width: 600px) {
+      main { padding: 17px 15px 24px; }
+      .intro { grid-template-columns: 1fr; gap: 14px; }
+      .intro-image { max-width: 170px; }
+      .samples { grid-template-columns: 1fr; }
+      .display { font-size: clamp(1.85rem, 8.4vw, var(--display-size, 2.9rem)); }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="intro">
+      <div class="intro-copy">
+        <p class="brand">Momentos</p>
+        <h1>Perbandingan font</h1>
+        <p>Delapan aksen dari koleksi lokal. Setiap contoh memakai Outfit untuk judul dan Plus Jakarta Sans untuk teks serta tombol.</p>
+      </div>
+      <div class="intro-image">
+        <img class="camera" src="../../assets/cam2.png" width="574" height="501" alt="">
+        <img class="photo-strip" src="../../assets/Gemini_Generated_Image_1w8io41w8io41w8i.jpg" width="1200" height="1789" alt="Contoh strip foto dari beranda Momentos">
+      </div>
+    </header>
+
+    <section class="group" aria-labelledby="daily-title">
+      <h2 id="daily-title">Untuk beranda sehari-hari</h2>
+      <div class="samples">
+        <article class="sample annabel">
+          <header class="sample-header"><h3 class="family">Annabel</h3><p class="role">Aksen sekarang</p></header>
+          <div class="specimen">
+            <p class="hero">Abadikan setiap <span class="display">cerita dan tawa</span></p>
+            <p class="body-sample">Buka kamera langsung di browser dan abadikan 3–4 pose.</p>
+            <span class="cta">Mulai Classic Solo</span>
+          </div>
+        </article>
+        <article class="sample del-rose recommended">
+          <header class="sample-header"><h3 class="family">Del Rose</h3><p class="role">Rekomendasi</p></header>
+          <div class="specimen">
+            <p class="hero">Abadikan setiap <span class="display">cerita dan tawa</span></p>
+            <p class="body-sample">Buka kamera langsung di browser dan abadikan 3–4 pose.</p>
+            <span class="cta">Mulai Classic Solo</span>
+          </div>
+        </article>
+        <article class="sample modern">
+          <header class="sample-header"><h3 class="family">Modern Prestige</h3><p class="role">Editorial</p></header>
+          <div class="specimen">
+            <p class="hero">Abadikan setiap <span class="display">cerita dan tawa</span></p>
+            <p class="body-sample">Buka kamera langsung di browser dan abadikan 3–4 pose.</p>
+            <span class="cta">Mulai Classic Solo</span>
+          </div>
+        </article>
+        <article class="sample romance">
+          <header class="sample-header"><h3 class="family">Romance Delighter Bold</h3><p class="role">Romantis</p></header>
+          <div class="specimen">
+            <p class="hero">Abadikan setiap <span class="display">cerita dan tawa</span></p>
+            <p class="body-sample">Buka kamera langsung di browser dan abadikan 3–4 pose.</p>
+            <span class="cta">Mulai Classic Solo</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="group" aria-labelledby="special-title">
+      <h2 id="special-title">Untuk tema dan momen khusus</h2>
+      <div class="samples">
+        <article class="sample pearlington">
+          <header class="sample-header"><h3 class="family">Pearlington Fragrances Bold</h3><p class="role">Undangan</p></header>
+          <div class="specimen">
+            <p class="hero">Abadikan setiap <span class="display">cerita dan tawa</span></p>
+            <p class="body-sample">Buka kamera langsung di browser dan abadikan 3–4 pose.</p>
+            <span class="cta">Mulai Classic Solo</span>
+          </div>
+        </article>
+        <article class="sample les-mysteres">
+          <header class="sample-header"><h3 class="family">Les Mystères de Paris</h3><p class="role">Tema foto jadul</p></header>
+          <div class="specimen">
+            <p class="hero">Abadikan setiap <span class="display">cerita dan tawa</span></p>
+            <p class="body-sample">Buka kamera langsung di browser dan abadikan 3–4 pose.</p>
+            <span class="cta">Mulai Classic Solo</span>
+          </div>
+        </article>
+        <article class="sample faithful">
+          <header class="sample-header"><h3 class="family">Christmas Faithful</h3><p class="role">Tema Natal</p></header>
+          <div class="specimen">
+            <p class="hero">Abadikan setiap <span class="display">cerita dan tawa</span></p>
+            <p class="body-sample">Buka kamera langsung di browser dan abadikan 3–4 pose.</p>
+            <span class="cta">Mulai Classic Solo</span>
+          </div>
+        </article>
+        <article class="sample calligraphy">
+          <header class="sample-header"><h3 class="family">Christmas Calligraphy</h3><p class="role">Ucapan liburan</p></header>
+          <div class="specimen">
+            <p class="hero">Abadikan setiap <span class="display">cerita dan tawa</span></p>
+            <p class="body-sample">Buka kamera langsung di browser dan abadikan 3–4 pose.</p>
+            <span class="cta">Mulai Classic Solo</span>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

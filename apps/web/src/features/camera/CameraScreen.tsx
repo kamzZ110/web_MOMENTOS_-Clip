@@ -124,6 +124,8 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   const hostReady = Boolean(liveSnapshot?.participants.find(p => p.role === 'host')?.ready);
   const guestReady = Boolean(liveSnapshot?.participants.find(p => p.role === 'guest')?.ready);
   const myReady = activeRole === 'host' ? hostReady : guestReady;
+  const bothConnected = liveSnapshot?.participants.length === 2 && liveSnapshot.participants.every(p => p.connected);
+  const bothReady = bothConnected && hostReady && guestReady;
   const prompt = liveSnapshot?.retakePrompt;
   const photo = frames[currentShot];
   const myPhoto = isDuo && activeRole === 'guest' ? photo?.guestImageDataUrl : photo?.imageDataUrl;
@@ -289,7 +291,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   const localTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearInterval(localTimer.current), []);
   const triggerSingleShot = (slotOverride?: number) => {
-    if (busy || waitingForAccessory) return;
+    if (busy || (!isDuo && waitingForAccessory)) return;
     const targetIndex = slotOverride ?? currentShot;
 
     if (mode === 'duo' && liveSnapshot) {
@@ -840,7 +842,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
               {localAccessory !== 'none' && (
                 <p className="text-muted classic-camera-status" role="status">
                   {!canTrack ? 'Aksesori wajah tersedia saat kamera aktif.'
-                    : waitingForAccessory ? 'Menyiapkan pelacakan wajah.'
+                    : waitingForAccessory ? (isDuo ? 'Pelacakan wajah masih dimuat. Foto memakai efek yang sudah terlihat.' : 'Menyiapkan pelacakan wajah.')
                     : localTracking.status === 'unavailable' ? 'Pelacakan wajah belum tersedia.'
                     : localTracking.status === 'searching' ? 'Arahkan wajah ke kamera untuk melihat aksesori.'
                     : 'Aksesori wajah aktif.'}
@@ -942,8 +944,8 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                   Ambil semua otomatis
                 </button>}
                 {(!myPhoto || approved || !isDuo) && (!isDuo || activeRole === 'host') && (
-                  <button type="button" className="btn btn-primary-pop" disabled={busy || waitingForAccessory ||
-                    (isDuo && !(hostReady && guestReady)) || (!isDuo && Boolean(myPhoto) && retakesLeft === 0)}
+                  <button type="button" className="btn btn-primary-pop" disabled={busy ||
+                    (isDuo ? !bothReady : waitingForAccessory || (Boolean(myPhoto) && retakesLeft === 0))}
                     onClick={() => triggerSingleShot()}>
                     {approved || myPhoto ? 'Ulang Foto' : 'Jepret Pose ' + (currentShot + 1)}
                   </button>
@@ -966,8 +968,12 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                   ? <p role="status">Menunggu persetujuan Host untuk pose {prompt.frameId}.</p>
                   : <><button className="btn btn-primary-pop" onClick={() => realtimeClient.decideRetake(prompt.requestId, true)}>Setujui ulang Guest</button>
                       <button className="btn btn-lift" onClick={() => realtimeClient.decideRetake(prompt.requestId, false)}>Pakai foto sebelumnya</button></>)}
-                {isDuo && <p role="status">{approved ? 'Foto ulang disetujui. Tekan Ready di kedua perangkat.' :
-                  activeRole === 'guest' ? 'Setelah Ready, tunggu Host memulai hitung mundur.' : 'Kedua peserta perlu Ready sebelum memotret.'}</p>}
+                {isDuo && <p role="status">
+                  {busy ? 'Foto sedang diambil.' : !bothConnected ? 'Menunggu Host dan Guest tersambung.' :
+                    bothReady ? (activeRole === 'host' ? 'Keduanya Ready. Tekan Jepret.' : 'Keduanya Ready. Tunggu Host menekan Jepret.') :
+                    (approved ? 'Foto ulang disetujui. ' : '') + `Host: ${hostReady ? 'Ready' : 'belum Ready'} · Guest: ${guestReady ? 'Ready' : 'belum Ready'}.`}
+                </p>}
+                {isDuo && realtimeState?.lastError && <p role="alert">{realtimeState.lastError}</p>}
               </div>
             </div>
             <fieldset className="flipbook-choice-panel flipbook-filter-panel" aria-label="Filter warna kamera"
@@ -1014,8 +1020,8 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                   ? '🟢 WebRTC Video Aktif'
                   : realtimeState?.webrtcState === 'relay'
                   ? '🟣 WebRTC TURN Relay Aktif'
-                  : (liveSnapshot?.participants.length ?? 0) >= 2
-                  ? '🟢 Partner Terhubung (2/2)'
+                  : bothConnected
+                  ? 'Room terhubung (2/2) · Video partner belum aktif'
                   : '⏳ Bagikan kode atau link ke 1 teman untuk masuk'}
               </span>
             </div>
@@ -1037,15 +1043,15 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
               >
                 {copiedType === 'link' ? '✓ Link Disalin!' : '🔗 Salin Link Undangan'}
               </button>
-              <button
+              {activeRole === 'host' && <button
                 type="button"
                 className="btn btn-lift"
                 style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
-                onClick={() => void realtimeClient.startWebRtcNegotiation()}
+                disabled={!bothConnected} onClick={() => void realtimeClient.startWebRtcNegotiation()}
               >
-                📡 Video P2P
-              </button>
-              <button
+                Sambungkan ulang video
+              </button>}
+              {activeRole === 'host' && realtimeState?.turnAvailable && <button
                 type="button"
                 className={`btn btn-lift ${
                   realtimeState?.forceTurnRelay ? 'active-pill' : ''
@@ -1056,7 +1062,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                 }
               >
                 🛡️ TURN: {realtimeState?.forceTurnRelay ? 'ON' : 'OFF'}
-              </button>
+              </button>}
               <button
                 type="button"
                 className="btn btn-lift surface-light"

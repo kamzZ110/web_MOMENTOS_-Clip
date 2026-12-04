@@ -107,11 +107,19 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
   const [recordingGestureId, setRecordingGestureId] = useState<EffectDemoId | 'none'>('comic-boom');
   const [trackingRetry, setTrackingRetry] = useState(0);
   const selectedDemo = EFFECT_DEMOS.find((effect) => effect.id === demoId) ?? EFFECT_DEMOS[0];
-  const recordingGesture = EFFECT_DEMOS.find(effect => effect.id === recordingGestureId) ?? null;
+  const [nextId, setNextId] = useState<EffectDemoId | 'none'>('none');
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordedCount, setRecordedCount] = useState(0);
+  const firstGesture = EFFECT_DEMOS.find(effect => effect.id === recordingGestureId &&
+    (effect.id !== 'high-five-link' || mode === 'duo')) ?? null;
+  const secondGesture = firstGesture && nextId !== firstGesture.id
+    ? EFFECT_DEMOS.find(effect => effect.id === nextId && (effect.id !== 'high-five-link' || mode === 'duo')) : null;
+  const secondPhase = !!secondGesture && isRecording && recordedCount >= TOTAL_FRAMES / 2;
+  const recordingGesture = secondPhase ? secondGesture : firstGesture;
 
   const selectDemo = (id: EffectDemoId) => {
     setDemoId(id);
-    setRecordingGestureId(id);
+    if (id !== 'high-five-link' || mode === 'duo') setRecordingGestureId(id);
     if (EFFECT_DEMOS.find(effect => effect.id === id)?.mode === 'duo') setLiveDemo(null);
   };
 
@@ -136,17 +144,16 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const previewEffectsRef = useRef<HTMLCanvasElement>(null);
   const recordingPreviewFrame = useRef(0);
+  const lastCaptureTime = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
 
   const [countdown, setCountdown] = useState<number | null>(null);
   const countdownTimers = useRef<number[]>([]);
-  const [isRecording, setIsRecording] = useState(false);
   const [takeSettings, setTakeSettings] = useState<{
     filter: PhotoFilterId;
     local: CameraAccessoryId;
     remote: CameraAccessoryId;
   } | null>(null);
-  const [recordedCount, setRecordedCount] = useState<number>(0);
   const [capturedFrames, setCapturedFrames] = useState<string[]>([]);
   const [retakesLeft, setRetakesLeft] = useState<number>(2);
 
@@ -169,7 +176,8 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
     [presetId]
   );
 
-  const takeActive = isRecording || countdown !== null;
+  const [duoInvitation, setDuoInvitation] = useState<{ attempt: string; accepted: boolean } | null>(null);
+  const takeActive = isRecording || countdown !== null || duoInvitation !== null;
   const cameraFilter = takeActive ? takeSettings?.filter ?? selectedFilter : selectedFilter;
   const activeFilter = PHOTO_FILTER_PRESETS.find((filter) => filter.id === cameraFilter) ?? PHOTO_FILTER_PRESETS[0];
 
@@ -198,7 +206,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
   const remoteStream = realtimeState?.remoteStream ?? null;
   const gestureTracking = useLiveGestureEffect({
     videoRef, remoteVideoRef, remoteStream, enabled: step === 4 && !useSimulation,
-    effect: recordingGesture, duo: isDuo, localIsGuest: guestOnThisDevice, mirror,
+    effect: recordingGesture, prepareEffect: secondPhase ? firstGesture : secondGesture, recording: isRecording, duo: isDuo, localIsGuest: guestOnThisDevice, mirror,
     localAccessory: localAccessory !== 'none', remoteAccessory: remoteAccessory !== 'none', retry: trackingRetry,
   });
   const { face: localFace, status: localTracking } = gestureTracking.local;
@@ -324,8 +332,9 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
 
     const paint = (now: number) => {
       frame = window.requestAnimationFrame(paint);
-      const idleIndex = reducedMotion ? 0 : Math.floor(Math.max(0, now - startedAt) / CAPTURE_INTERVAL_MS) % TOTAL_FRAMES;
-      const overlayIndex = isRecording ? recordingPreviewFrame.current : idleIndex;
+      const idleIndex = reducedMotion ? 0 : (Math.max(0, now - startedAt) / CAPTURE_INTERVAL_MS) % TOTAL_FRAMES;
+      const betweenFrames = reducedMotion ? 0 : Math.min(1, Math.max(0, now - lastCaptureTime.current) / CAPTURE_INTERVAL_MS);
+      const overlayIndex = isRecording ? Math.min(TOTAL_FRAMES - 1, recordingPreviewFrame.current + betweenFrames) : idleIndex;
       if (!trackAccessories && !recordingGesture && overlayIndex === lastOverlayIndex) return;
       lastOverlayIndex = overlayIndex;
       ctx.clearRect(0, 0, CAPTURE_WIDTH, CAPTURE_HEIGHT);
@@ -382,6 +391,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
       cameraReady: () => useSimulation || (hasCameraFrame(videoRef.current) && (!isDuo || hasCameraFrame(remoteVideoRef.current))),
       capture: (index, now) => {
         recordingPreviewFrame.current = index;
+        lastCaptureTime.current = now;
         return captureFlipbookFrameDataUrl({
           videoEl: useSimulation ? null : videoRef.current,
           guestVideoEl: useSimulation ? null : remoteVideoRef.current,
@@ -469,10 +479,11 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleStartCountdownAndRecord = () => {
-    if (takeActive || recordBlocked) return;
+  const scheduleRecording = (delayMs: number) => {
+    setDuoInvitation(null);
     setTakeSettings({ filter: selectedFilter, local: selectedLocalAccessory, remote: selectedRemoteAccessory });
     recordingPreviewFrame.current = 0;
+    setRecordedCount(0);
     setRecordingError(null);
     setIsPlaying(false);
     setGifStatus('idle');
@@ -481,14 +492,82 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
 
     setCountdown(3);
     countdownTimers.current = [
-      window.setTimeout(() => setCountdown(2), 750),
-      window.setTimeout(() => setCountdown(1), 1500),
+      window.setTimeout(() => setCountdown(2), Math.max(0, delayMs - 1500)),
+      window.setTimeout(() => setCountdown(1), Math.max(0, delayMs - 750)),
       window.setTimeout(() => {
         setCountdown(null);
         setIsRecording(true);
-      }, 2250),
+      }, delayMs),
     ];
   };
+
+  const cancelInvitation = () => {
+    if (duoInvitation) realtimeClient.sendFlipbookCue({ action: 'cancel', attempt: duoInvitation.attempt });
+    setDuoInvitation(null);
+  };
+
+  const handleStartCountdownAndRecord = () => {
+    if (recordBlocked || isRecording || countdown !== null) return;
+    if (!isDuo || !secondGesture || !firstGesture) {
+      scheduleRecording(2250);
+      return;
+    }
+    if (guestOnThisDevice && duoInvitation && !duoInvitation.accepted) {
+      if (realtimeClient.sendFlipbookCue({ action: 'ready', attempt: duoInvitation.attempt })) {
+        setDuoInvitation({ ...duoInvitation, accepted: true });
+      } else cancelInvitation();
+    } else if (!guestOnThisDevice && !duoInvitation) {
+      const attempt = crypto.randomUUID();
+      if (realtimeClient.sendFlipbookCue({ action: 'offer', attempt, first: firstGesture.id, second: secondGesture.id })) {
+        setDuoInvitation({ attempt, accepted: false });
+      } else setRecordingError('Sambungkan kamera Guest sebelum memulai take bersama.');
+    }
+  };
+
+  useEffect(() => {
+    if (step !== 4 || !isDuo || !realtimeState?.dataChannelOpen) {
+      if (duoInvitation) setDuoInvitation(null);
+      return;
+    }
+    return realtimeClient.onFlipbookCue(cue => {
+      if (countdown !== null || isRecording) return;
+      if (guestOnThisDevice && cue.action === 'offer' && !duoInvitation) {
+        const first = EFFECT_DEMOS.find(effect => effect.id === cue.first);
+        const second = EFFECT_DEMOS.find(effect => effect.id === cue.second);
+        if (!first || !second || first === second) return;
+        setRecordingGestureId(first.id);
+        setNextId(second.id);
+        setDuoInvitation({ attempt: cue.attempt, accepted: false });
+        return;
+      }
+      if (cue.attempt !== duoInvitation?.attempt) return;
+      if (cue.action === 'cancel' || recordBlocked) {
+        setDuoInvitation(null);
+        if (cue.action !== 'cancel') realtimeClient.sendFlipbookCue({ action: 'cancel', attempt: cue.attempt });
+        return;
+      }
+      const serverNow = Date.now() + realtimeState.clockOffsetMs;
+      if (!guestOnThisDevice && cue.action === 'ready') {
+        if (realtimeClient.sendFlipbookCue({ action: 'start', attempt: cue.attempt, startAt: serverNow + 2250 })) {
+          scheduleRecording(2250);
+        } else setDuoInvitation(null);
+      } else if (guestOnThisDevice && duoInvitation?.accepted && cue.action === 'start' && Number.isFinite(cue.startAt)) {
+        const delay = cue.startAt! - serverNow;
+        if (delay > 0 && delay <= 3500) scheduleRecording(delay);
+        else { setDuoInvitation(null); setRecordingError('Aba-aba terlewat. Ulangi take bersama.'); }
+      }
+    });
+  });
+
+  useEffect(() => {
+    if (!duoInvitation) return;
+    const timer = window.setTimeout(() => {
+      realtimeClient.sendFlipbookCue({ action: 'cancel', attempt: duoInvitation.attempt });
+      setDuoInvitation(null);
+      setRecordingError('Waktu konfirmasi habis. Mulai lagi saat keduanya siap.');
+    }, 30000);
+    return () => window.clearTimeout(timer);
+  }, [duoInvitation]);
 
   const handleRetakeFromStep5 = () => {
     if (retakesLeft <= 0 || isRecording) return;
@@ -850,12 +929,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                       margin: '8px 0',
                       borderRadius: 12,
                       border: `1.5px solid ${activePreset.accentHex}`,
-                      background:
-                        showcaseOverlayId === 'disco-sparkles'
-                          ? showcaseTick % 2 === 0
-                            ? '#FDF2F8'
-                            : '#EFF6FF'
-                          : '#FFFFFF',
+                      background: '#FFFFFF',
                       overflow: 'hidden',
                       display: 'flex',
                       alignItems: 'center',
@@ -874,83 +948,14 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                       {showcasePoseEmoji}
                     </div>
 
-                    {/* Live Effect Particles Overlay */}
-                    {showcaseOverlayId === 'confetti-burst' &&
-                      ['🎊', '✨', '🎉', '🌸', '⭐'].map((ic, idx) => (
-                        <span
-                          key={idx}
-                          style={{
-                            position: 'absolute',
-                            left: `${14 + idx * 18}%`,
-                            top: `${((showcaseTick * 13 + idx * 23) % 78) + 8}%`,
-                            fontSize: '1.35rem',
-                            pointerEvents: 'none',
-                          }}
-                        >
-                          {ic}
-                        </span>
-                      ))}
-
-                    {showcaseOverlayId === 'floating-hearts' &&
-                      ['💖', '🫶', '💕', '🌸'].map((ic, idx) => (
-                        <span
-                          key={idx}
-                          style={{
-                            position: 'absolute',
-                            left: `${16 + idx * 22}%`,
-                            bottom: `${((showcaseTick * 11 + idx * 25) % 75) + 8}%`,
-                            fontSize: '1.4rem',
-                            pointerEvents: 'none',
-                          }}
-                        >
-                          {ic}
-                        </span>
-                      ))}
-
-                    {showcaseOverlayId === 'disco-sparkles' && (
-                      <span
-                        style={{
-                          position: 'absolute',
-                          left: `${18 + ((showcaseTick * 17) % 64)}%`,
-                          top: `${18 + ((showcaseTick * 11) % 55)}%`,
-                          fontSize: '1.6rem',
-                          pointerEvents: 'none',
-                        }}
-                      >
-                        ✨🪩✨
-                      </span>
-                    )}
-
-                    {showcaseOverlayId === 'comic-pop' && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          top: 10,
-                          right: 12,
-                          padding: '4px 12px',
-                          borderRadius: 8,
-                          background: '#FBBF24',
-                          border: '2px solid #18181B',
-                          fontWeight: 900,
-                          fontSize: '0.82rem',
-                          color: '#18181B',
-                        }}
-                      >
-                        {showcaseTick < TOTAL_FRAMES / 3 ? 'SNAP!' : showcaseTick < TOTAL_FRAMES * 2 / 3 ? 'POW!' : 'YAY!'}
-                      </div>
-                    )}
-
-                    {showcaseOverlayId === 'film-grain' && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          inset: 0,
-                          backgroundImage:
-                            'repeating-linear-gradient(0deg, rgba(24,24,27,0.06) 0px, rgba(24,24,27,0.06) 1px, transparent 1px, transparent 5px)',
-                          pointerEvents: 'none',
-                        }}
-                      />
-                    )}
+                    <canvas width={320} height={180} aria-hidden="true"
+                      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
+                      ref={node => {
+                        const ctx = node?.getContext('2d');
+                        if (!ctx) return;
+                        ctx.clearRect(0, 0, 320, 180);
+                        drawFlipbookRecordingOverlay(ctx, showcaseOverlayId, showcaseTick, TOTAL_FRAMES, 320, 180);
+                      }} />
 
                     <div
                       style={{
@@ -1636,11 +1641,15 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                       border: '1.5px solid #18181B',
                       fontSize: '0.82rem',
                       fontWeight: 800,
-                      whiteSpace: 'nowrap',
+                      width: 'max-content', maxWidth: '92%', textAlign: 'center',
                       zIndex: 20,
                     }}
                   >
-                    {poseMode === 'guided'
+                    {isRecording && secondGesture && recordingGesture
+                      ? (!secondPhase && recordedCount >= TOTAL_FRAMES * .36
+                        ? 'Selanjutnya · ' + gestureInstructions(secondGesture, isDuo)
+                        : (secondPhase ? '2/2 · ' : '1/2 · ') + gestureInstructions(recordingGesture, isDuo))
+                      : poseMode === 'guided'
                       ? activePreset.guidedPrompts[currentBeat]
                       : `Freestyle Beat #${currentBeat + 1} · Bergerak Ekspresif!`}
                   </div>
@@ -1719,6 +1728,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                     width: '100%',
                   }}
                 >
+                  {duoInvitation && <button type="button" className="btn" onClick={cancelInvitation}>Batalkan undangan</button>}
                   <button
                     type="button"
                     className="btn btn-lift"
@@ -1733,13 +1743,16 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                     type="button"
                     className="btn btn-primary-pop"
                     style={{ minHeight: 50, padding: '10px 28px', fontSize: '0.95rem' }}
-                    disabled={takeActive || recordBlocked}
+                    disabled={recordBlocked || isRecording || countdown !== null || (!!duoInvitation && (!guestOnThisDevice || duoInvitation.accepted))
+                      || (!!secondGesture && isDuo && (!realtimeState?.dataChannelOpen || (guestOnThisDevice && !duoInvitation)))}
                     onClick={handleStartCountdownAndRecord}
                   >
                     {isRecording
                       ? `🔴 Merekam ${recordedCount}/${TOTAL_FRAMES} Frame...`
                       : countdown !== null
                         ? `⏳ Mulai dalam ${countdown}...`
+                        : duoInvitation ? (guestOnThisDevice && !duoInvitation.accepted ? 'Siap rekam bersama' : 'Menunggu pasangan…')
+                        : secondGesture && isDuo && guestOnThisDevice ? 'Menunggu undangan Host'
                         : 'Mulai Take Flipbook (' + TOTAL_FRAMES + ' Frame · ' + CAPTURE_SECONDS + ' Detik)'}
                   </button>
 
@@ -1813,7 +1826,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                 <div className="flipbook-camera-gesture">
                   <h2 className="heading-h3">Efek gestur kamera</h2>
                   <label className="camera-accessory-picker">
-                    <span>Pilih efek</span>
+                    <span>Efek pertama</span>
                     <select value={recordingGestureId} onChange={event => {
                       const id = event.target.value;
                       if (id === 'none') setRecordingGestureId('none');
@@ -1826,13 +1839,21 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                       <option value="none">Tanpa efek gestur</option>
                       {(['solo', 'duo'] as const).map(category => (
                         <optgroup key={category} label={category === 'solo' ? 'Efek Solo' : isDuo ? 'Efek Duo' : 'Efek Duo (versi Solo)'}>
-                          {EFFECT_DEMOS.filter(item => item.mode === category).map(item => (
+                          {EFFECT_DEMOS.filter(item => item.mode === category && (isDuo || item.id !== 'high-five-link')).map(item => (
                             <option key={item.id} value={item.id}>{item.name}</option>
                           ))}
                         </optgroup>
                       ))}
                     </select>
                   </label>
+                  {firstGesture && <label className="camera-accessory-picker">
+                    <span>Efek kedua</span>
+                    <select value={secondGesture?.id ?? 'none'} onChange={event => setNextId(event.target.value as EffectDemoId | 'none')}>
+                      <option value="none">Satu efek saja</option>
+                      {EFFECT_DEMOS.filter(item => item.id !== firstGesture.id && (isDuo || item.id !== 'high-five-link')).map(item =>
+                        <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </label>}
                   {recordingGesture && (
                     <>
                       <p className="text-muted flipbook-camera-control-note">{gestureInstructions(recordingGesture, isDuo)}. Efek yang terpicu tampil di kamera dan hasil rekaman.</p>

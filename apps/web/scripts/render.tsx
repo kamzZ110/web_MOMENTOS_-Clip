@@ -6,7 +6,7 @@ import samplePhoto from '@assets/Gemini_Generated_Image_1w8io41w8io41w8i.jpg';
 export { publicPages };
 export function renderPage(screen: PublicScreen | 'room', origin: string) {
   const page = screen === 'room' ? null : publicPages[screen];
-  const title = page?.title ?? 'Studio Foto | MOMENTOS';
+  const title = page?.title ?? 'Studio Foto | Momentos Clip';
   const description = page?.description ?? 'Sesi studio photobooth pribadi.';
   const url = page && origin ? new URL(page.path, origin).href : null;
   const head = renderToStaticMarkup(<>
@@ -15,7 +15,7 @@ export function renderPage(screen: PublicScreen | 'room', origin: string) {
     <meta name="robots" content={page ? 'index,follow' : 'noindex,nofollow'} />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="id_ID" />
-    <meta property="og:site_name" content="MOMENTOS" />
+    <meta property="og:site_name" content="Momentos Clip" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     {url && <link rel="canonical" href={url} />}

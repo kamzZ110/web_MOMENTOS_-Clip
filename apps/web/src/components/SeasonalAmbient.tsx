@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import type { SeasonPreset } from '@momentos/shared';
+import { startSnowfall } from './snowfall';
 
 /**
  * Ubah konstanta ini jika ingin mengganti musim secara manual:
@@ -59,15 +60,16 @@ export const SeasonalAmbient: React.FC<SeasonalAmbientProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    if (!isNight && season === 'off') return;
-
-    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (mediaQuery.matches) return;
+    const activeSeason = isNight ? 'night' : season;
+    if (activeSeason === 'off') return;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    if (activeSeason === 'winter') return startSnowfall(canvas, ctx);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
     let animationFrameId = 0;
     let width = (canvas.width = window.innerWidth);
@@ -81,7 +83,7 @@ export const SeasonalAmbient: React.FC<SeasonalAmbientProps> = ({
     window.addEventListener('resize', handleResize);
 
     // NIGHT MODE: Efek Bintang-Bintang Berkelap-kelip
-    if (isNight) {
+    if (activeSeason === 'night') {
       const starColors = ['#FFFFFF', '#FFF4B8', '#9BC5F2', '#FFE8F0'];
       const stars: StarParticle[] = Array.from({ length: 90 }, () => ({
         x: Math.random() * width,
@@ -150,7 +152,7 @@ export const SeasonalAmbient: React.FC<SeasonalAmbientProps> = ({
 
     // DAY MODE: Efek Musiman (Daun Gugur Besar & Nyata)
     const palettes: Record<
-      Exclude<SeasonPreset, 'off'>,
+      Exclude<SeasonPreset, 'off' | 'winter'>,
       { count: number; colors: Array<{ fill: string; vein: string }> }
     > = {
       autumn: {
@@ -171,13 +173,6 @@ export const SeasonalAmbient: React.FC<SeasonalAmbientProps> = ({
           { fill: '#E88CA8', vein: '#A8385B' },
         ],
       },
-      winter: {
-        count: 30,
-        colors: [
-          { fill: '#7AB3EF', vein: '#4885C4' },
-          { fill: '#9BC5F2', vein: '#5C9CE0' },
-        ],
-      },
       summer: {
         count: 18,
         colors: [
@@ -188,25 +183,14 @@ export const SeasonalAmbient: React.FC<SeasonalAmbientProps> = ({
       },
     };
 
-    const activeSeason = season === 'off' ? 'autumn' : season;
     const cfg = palettes[activeSeason];
     const particles: Particle[] = Array.from({ length: cfg.count }, () => {
       const palette = cfg.colors[Math.floor(Math.random() * cfg.colors.length)];
       return {
         x: Math.random() * width,
         y: Math.random() * height,
-        size:
-          activeSeason === 'winter'
-            ? 8 + Math.random() * 10
-            : activeSeason === 'summer'
-            ? 7 + Math.random() * 9
-            : 24 + Math.random() * 18,
-        speedY:
-          activeSeason === 'winter'
-            ? 0.65 + Math.random() * 0.85
-            : activeSeason === 'summer'
-            ? 0.3 + Math.random() * 0.45
-            : 0.65 + Math.random() * 0.9,
+        size: activeSeason === 'summer' ? 7 + Math.random() * 9 : 24 + Math.random() * 18,
+        speedY: activeSeason === 'summer' ? 0.3 + Math.random() * 0.45 : 0.65 + Math.random() * 0.9,
         speedX: -0.25 + Math.random() * 0.55,
         rotation: Math.random() * Math.PI * 2,
         rotationSpeed: -0.012 + Math.random() * 0.024,
@@ -304,25 +288,6 @@ export const SeasonalAmbient: React.FC<SeasonalAmbientProps> = ({
       ctx.restore();
     };
 
-    const drawVisibleSnowflake = (p: Particle) => {
-      const r = p.size;
-      ctx.save();
-      ctx.globalAlpha = p.opacity;
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rotation);
-
-      ctx.strokeStyle = p.color;
-      ctx.lineWidth = 1.6;
-      for (let i = 0; i < 3; i++) {
-        ctx.rotate(Math.PI / 3);
-        ctx.beginPath();
-        ctx.moveTo(-r * 0.8, 0);
-        ctx.lineTo(r * 0.8, 0);
-        ctx.stroke();
-      }
-      ctx.restore();
-    };
-
     const drawSummerMote = (p: Particle) => {
       ctx.save();
       ctx.globalAlpha = p.opacity * 0.65;
@@ -352,7 +317,6 @@ export const SeasonalAmbient: React.FC<SeasonalAmbientProps> = ({
 
         if (activeSeason === 'autumn') drawRealisticLeaf(p);
         else if (activeSeason === 'spring') drawSakuraPetal(p);
-        else if (activeSeason === 'winter') drawVisibleSnowflake(p);
         else drawSummerMote(p);
       }
       animationFrameId = window.requestAnimationFrame(render);
@@ -375,6 +339,8 @@ export const SeasonalAmbient: React.FC<SeasonalAmbientProps> = ({
       style={{
         position: 'fixed',
         inset: 0,
+        width: '100%',
+        height: '100%',
         zIndex: 1,
         pointerEvents: 'none',
         filter: blurred ? 'blur(3px)' : undefined,

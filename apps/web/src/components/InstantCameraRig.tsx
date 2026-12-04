@@ -80,6 +80,7 @@ export const InstantCameraRig: React.FC<InstantCameraRigProps> = ({
 
   return (
     <div className="instant-camera-stage">
+      {showConnectionWings && effectiveVariant === 'white' && <div className="city-backdrop" aria-hidden="true"><i /><i /></div>}
       {flashOn && <div className="camera-flash-burst" aria-hidden="true" />}
 
       {/* Sayap Kiri: Koneksi Jarak Jauh ala LensBooth */}

@@ -118,6 +118,60 @@ function drawPerson(ctx: CanvasRenderingContext2D, x: number, isRight: boolean, 
 function drawAnimation(ctx: CanvasRenderingContext2D, effect: EffectDemo, progress: number) {
   const color = effect.color;
   switch (effect.id) {
+    case 'smile-bloom': {
+      for (let flower = 0; flower < 6; flower++) {
+        const bloom = Math.min(1, Math.max(0, progress * 3 - flower * .17));
+        const x = 320 + (flower % 2 ? 1 : -1) * (48 + flower * 9 + progress * 18);
+        const y = 206 - flower * 9 - progress * 23;
+        for (let petal = 0; petal < 5; petal++) {
+          const angle = petal * TAU / 5 + progress;
+          ellipse(ctx, x + Math.cos(angle) * 6 * bloom, y + Math.sin(angle) * 6 * bloom, 5 * bloom, 5 * bloom, color);
+        }
+        ellipse(ctx, x, y, 3 * bloom, 3 * bloom, '#ffe7a7');
+      }
+      break;
+    }
+    case 'nod-snap': {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 6;
+      const settle = Math.exp(-progress * 8) * Math.cos(progress * 15);
+      ctx.save();
+      ctx.translate(320, 182 - 70 * settle);
+      ctx.rotate(-.035 + .15 * settle);
+      ctx.strokeRect(-107, -110, 214, 219);
+      ctx.fillStyle = color;
+      ctx.fillRect(-110, 106, 220, 17);
+      ctx.restore();
+      break;
+    }
+    case 'finger-heart': {
+      const y = 194 - progress * 62;
+      if (progress < .58) heart(ctx, 320, y, 12 + progress * 28, color);
+      else burst(ctx, 320, y, (progress - .58) / .42, [color, '#ffacbd', '#ffdde4'], true);
+      break;
+    }
+    case 'brow-spotlight': {
+      for (const side of [-1, 1]) {
+        const spread = Math.sin(progress * Math.PI) * 39;
+        const x = 320 + side * 145;
+        const light = ctx.createLinearGradient(x, 325, 320, 80);
+        light.addColorStop(0, '#ffca7d77'); light.addColorStop(1, '#ffedbd00');
+        ctx.fillStyle = light;
+        ctx.beginPath(); ctx.moveTo(x, 325); ctx.lineTo(320 - spread, 65); ctx.lineTo(320 + spread, 65); ctx.fill();
+      }
+      star(ctx, 320, 95, Math.sin(progress * Math.PI) * 20, color);
+      break;
+    }
+    case 'high-five-link': {
+      for (const side of [-1, 1]) {
+        const approach = Math.min(1, progress * 1.75);
+        const x = 320 + side * (1 - approach) * 100;
+        ctx.beginPath(); ctx.arc(x, 165, 12 + progress * 30, 0, TAU);
+        ctx.lineWidth = 4; ctx.strokeStyle = side < 0 ? BERRY : SKY; ctx.stroke();
+      }
+      if (progress > .58) burst(ctx, 320, 165, (progress - .58) / .42, [BERRY, SKY, '#ffebae']);
+      break;
+    }
     case 'comic-boom':
     case 'nope-shake': {
       const shift = effect.id === 'nope-shake' ? Math.sin(progress * TAU * 3) * 11 : 0;

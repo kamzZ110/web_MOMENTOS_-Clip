@@ -2,7 +2,7 @@ import type { Point } from '../../lib/cameraAccessories';
 import type { EffectDemoId } from './effectDemos';
 
 export type GestureKind = 'mouth-open' | 'wink' | 'peace' | 'shake' | 'kiss' |
-  'palm' | 'cover' | 'wipe' | 'thumbs-up' | 'wave';
+  'palm' | 'cover' | 'wipe' | 'thumbs-up' | 'wave' | 'smile' | 'nod' | 'finger-heart' | 'brow';
 
 export interface GesturePlan {
   first: GestureKind;
@@ -12,6 +12,11 @@ export interface GesturePlan {
 
 export function gesturePlan(id: EffectDemoId, duo: boolean): GesturePlan {
   switch (id) {
+    case 'smile-bloom': return { first: 'smile', combine: duo ? 'either' : 'single' };
+    case 'nod-snap': return { first: 'nod', combine: duo ? 'either' : 'single' };
+    case 'finger-heart': return { first: 'finger-heart', combine: duo ? 'either' : 'single' };
+    case 'brow-spotlight': return { first: 'brow', combine: duo ? 'either' : 'single' };
+    case 'high-five-link': return { first: 'palm', second: 'palm', combine: 'both' };
     case 'comic-boom': return { first: 'mouth-open', combine: duo ? 'either' : 'single' };
     case 'wink-spark': return { first: 'wink', combine: duo ? 'either' : 'single' };
     case 'bunny-peace': return { first: 'peace', combine: duo ? 'either' : 'single' };
@@ -24,7 +29,7 @@ export function gesturePlan(id: EffectDemoId, duo: boolean): GesturePlan {
 }
 
 export function needsHands(kind: GestureKind | undefined) {
-  return kind !== undefined && ['peace', 'palm', 'cover', 'wipe', 'thumbs-up', 'wave'].includes(kind);
+  return kind !== undefined && ['finger-heart', 'peace', 'palm', 'cover', 'wipe', 'thumbs-up', 'wave'].includes(kind);
 }
 
 interface FaceEvidence {
@@ -65,6 +70,8 @@ function fingers(points: readonly Point[], aspect: number) {
 }
 
 export class GestureDetector {
+  private restingPitch: number | null = null;
+  private nodAt = -Infinity;
   private side = 0;
   private sideAt = -Infinity;
   private waveX: number | null = null;
@@ -79,6 +86,23 @@ export class GestureDetector {
     const score = (name: string) => face?.scores?.find(item => item.categoryName === name)?.score ?? 0;
 
     switch (kind) {
+      case 'smile':
+        return (score('mouthSmileLeft') + score('mouthSmileRight')) / 2 > 0.45;
+      case 'brow':
+        return score('browInnerUp') > 0.55 || Math.min(score('browOuterUpLeft'), score('browOuterUpRight')) > 0.45;
+      case 'nod': {
+        if (!points[1] || !points[152] || !points[10]) return false;
+        const pitch = (points[1].y - points[10].y) / Math.max(0.01, points[152].y - points[10].y);
+        this.restingPitch ??= pitch;
+        const delta = pitch - this.restingPitch;
+        if (delta > 0.045) this.nodAt = now;
+        if (delta < 0.02 && now - this.nodAt < 1000) {
+          this.nodAt = -Infinity;
+          return true;
+        }
+        this.restingPitch += (pitch - this.restingPitch) * 0.025;
+        return false;
+      }
       case 'mouth-open': {
         const width = distance(points[61], points[291], aspect);
         return score('jawOpen') > 0.48 || (width > 0 && distance(points[13], points[14], aspect) / width > 0.34);
@@ -120,6 +144,10 @@ export class GestureDetector {
     const palm = hands.find(hand => fingers(hand, handAspect).every(Boolean));
     const near = hands.some(hand => distance(hand[0], hand[9], handAspect) > 0.30);
     switch (kind) {
+      case 'finger-heart':
+        return hands.some(hand => hand.length >= 21 &&
+          distance(hand[4], hand[8], handAspect) < distance(hand[0], hand[9], handAspect) * 0.32 &&
+          hand[8].y < hand[5].y && !fingers(hand, handAspect).slice(1).some(Boolean));
       case 'peace':
         return hands.some(hand => {
           const [index, middle, ring, little] = fingers(hand, handAspect);

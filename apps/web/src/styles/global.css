@@ -1,6 +1,14 @@
 @import './tokens.css';
 
-/* Custom Accent Font Annabel from /font folder (Paired selectively with Outfit & Plus Jakarta Sans, Opsi B upright) */
+@font-face {
+  font-family: 'Romance Delighter';
+  src: url('@fonts/romance_delighter/Romance Delighter Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Annabel is still used in the Scrapbook photo template. */
 @font-face {
   font-family: 'Annabel';
   src: url('@fonts/annabel/annabel 1.ttf') format('truetype');
@@ -37,34 +45,47 @@ strong, b {
   font-weight: 450;
 }
 
-/* Expressive Upright Opsi B Accent Style (Annabel Serif + Subtle Berry Underline, zero CSS slant) */
+:root {
+  --font-display-accent: 'Romance Delighter', Georgia, serif;
+  --color-display-underline: rgba(201, 59, 107, 0.6);
+}
+
+[data-theme="night"] {
+  --color-display-underline: rgba(252, 238, 243, 0.58);
+}
+
 .font-upright-serif,
 .font-accent,
 .font-editorial {
+  font-family: var(--font-display-accent);
+  font-weight: 700;
+  font-style: normal;
+  font-size: 1.18em;
+  color: inherit;
+  text-decoration: underline var(--color-display-underline) 1px;
+  text-underline-offset: 0.16em;
+  letter-spacing: normal;
+}
+
+.scrapbook-title {
   font-family: 'Annabel', Georgia, serif;
   font-weight: 350;
   font-style: normal;
   font-size: 0.92em;
   color: inherit;
-  border-bottom: 1.5px solid rgba(201, 59, 107, 0.6);
+  border-bottom: 1.5px solid var(--color-display-underline);
   padding-bottom: 2px;
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
-[data-theme="night"] .font-upright-serif,
-[data-theme="night"] .font-accent,
-[data-theme="night"] .font-editorial {
-  border-bottom-color: rgba(252, 238, 243, 0.58);
-}
-
 .font-editorial-split {
   display: block;
-  font-family: 'Annabel', Georgia, serif;
-  font-weight: 350;
+  font-family: var(--font-display-accent);
+  font-weight: 700;
   font-style: normal;
-  font-size: 0.94em;
-  letter-spacing: 0.005em;
+  font-size: 1.18em;
+  letter-spacing: normal;
   margin-top: 4px;
 }
 
@@ -131,6 +152,7 @@ strong, b {
   max-width: 1180px;
   margin-left: auto;
   margin-right: auto;
+  text-wrap: balance;
 }
 
 .hero-subtitle-wide {
@@ -1331,4 +1353,25 @@ html[data-theme="night"] .camera-asset-img {
 @media (max-width: 520px) {
   .site-footer-inner { padding-top: 32px; }
   .site-footer-grid { grid-template-columns: 1fr; gap: 24px; }
+}
+
+.brand-clip { color: #ae2c57; }
+[data-theme="night"] .brand-clip { color: #ffb5d0; }
+.city-backdrop {
+  position: absolute;
+  inset: 0 -4% 10%;
+  display: flex;
+  pointer-events: none;
+  overflow: hidden;
+  mask-image: radial-gradient(ellipse at center, black 30%, transparent 73%);
+}
+.city-backdrop i { flex: 1; background: center / cover no-repeat; opacity: .42; filter: saturate(.7); }
+.city-backdrop i:first-child { background-image: url('@assets/jakarta-city.jpg'); }
+.city-backdrop i:last-child { background-image: url('@assets/bandung-city.jpg'); }
+@media (max-width: 640px) { .city-backdrop i:last-child { display: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .clip-awaiting { opacity: 0; }
+  .clip-awaiting:focus-within { opacity: 1; }
+  .clip-revealing { animation: clip-reveal 240ms ease-out both; }
+  @keyframes clip-reveal { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 }

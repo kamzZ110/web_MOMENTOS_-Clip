@@ -70,7 +70,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <span>Web Photobooth untuk Solo &amp; Duo Jarak Jauh</span>
         </div>
 
-        {/* Judul & Subjudul Lebar ("Ujung ke Ujung") — Font Aksen Annabel (Opsi B) */}
         <h1 className="heading-display hero-headline-wide" style={{ marginBottom: 18 }}>
           Abadikan setiap{' '}
           <span className="font-upright-serif">cerita dan tawa</span> bersama,

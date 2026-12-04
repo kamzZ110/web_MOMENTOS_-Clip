@@ -40,6 +40,7 @@ export interface RealtimeClientState {
   lastScheduledCountdown: ScheduledCountdown | null;
   webrtcState: WebRtcConnectionState;
   forceTurnRelay: boolean;
+  turnAvailable: boolean;
   remoteStream: MediaStream | null;
   dataChannelOpen: boolean;
 }
@@ -53,6 +54,14 @@ const SESSION_STORAGE_KEY = 'momentos.rejoin.session.v1';
 const WS_URL = VITE_ENV.VITE_WS_URL || 'ws://localhost:4000/ws';
 const CHUNK_SIZE = 16000;
 const MAX_FRAME_DATA_URL_LENGTH = 3_500_000;
+
+export interface FlipbookCue {
+  action: 'offer' | 'ready' | 'start' | 'cancel';
+  attempt: string;
+  first?: string;
+  second?: string;
+  startAt?: number;
+}
 
 interface DataChannelChunkMessage {
   type: 'frame-chunk' | 'frame-complete';
@@ -134,6 +143,7 @@ class MomentosRealtimeClient {
     lastScheduledCountdown: null,
     webrtcState: 'idle',
     forceTurnRelay: false,
+    turnAvailable: false,
     remoteStream: null,
     dataChannelOpen: false,
   };
@@ -431,6 +441,8 @@ class MomentosRealtimeClient {
       lastError: null,
       lastScheduledCountdown: null,
       webrtcState: 'idle',
+      turnAvailable: false,
+      forceTurnRelay: false,
       remoteStream: null,
       dataChannelOpen: false,
     });
@@ -579,6 +591,7 @@ class MomentosRealtimeClient {
   // TAHAP 5: WEBRTC P2P STREAM + STUN/TURN + SYNCHRONIZED CAPTURE & RETAKE
   // ============================================================================
   public setForceTurnRelay(force: boolean): void {
+    if (!this.turnServer || this.state.role !== 'host') return;
     this.patchState({ forceTurnRelay: force });
     if (this.pc) {
       void this.startWebRtcNegotiation();
@@ -626,7 +639,7 @@ class MomentosRealtimeClient {
     this.pc = pc;
 
     pc.onicecandidate = (ev) => {
-      if (ev.candidate) {
+      if (this.pc === pc && ev.candidate) {
         this.sendWebRtcSignal({
           kind: 'ice',
           candidate: ev.candidate.toJSON() as unknown as Record<string, unknown>,
@@ -635,11 +648,13 @@ class MomentosRealtimeClient {
     };
 
     pc.ontrack = (ev) => {
+      if (this.pc !== pc) return;
       const remoteStream = ev.streams[0] ?? new MediaStream([ev.track]);
       this.patchState({ remoteStream });
     };
 
     pc.onconnectionstatechange = () => {
+      if (this.pc !== pc) return;
       const st = pc.connectionState;
       if (st === 'connected') {
         this.patchState({
@@ -653,23 +668,45 @@ class MomentosRealtimeClient {
     };
 
     pc.ondatachannel = (ev) => {
-      this.setupDataChannel(ev.channel);
+      if (this.pc === pc) this.setupDataChannel(ev.channel);
     };
 
     return pc;
   }
 
+  private flipbookCueListeners = new Set<(cue: FlipbookCue) => void>();
+
+  public onFlipbookCue(listener: (cue: FlipbookCue) => void) {
+    this.flipbookCueListeners.add(listener);
+    return () => { this.flipbookCueListeners.delete(listener); };
+  }
+
+  public sendFlipbookCue(cue: FlipbookCue): boolean {
+    if (this.dc?.readyState !== 'open' || !this.state.snapshot) return false;
+    try {
+      this.dc.send(JSON.stringify({ type: 'flipbook-cue', room: this.state.snapshot.code, ...cue }));
+      return true;
+    } catch { return false; }
+  }
+
   private setupDataChannel(channel: RTCDataChannel): void {
     this.dc = channel;
     channel.onopen = () => {
-      this.patchState({ dataChannelOpen: true });
+      if (this.dc === channel) this.patchState({ dataChannelOpen: true });
     };
     channel.onclose = () => {
-      this.patchState({ dataChannelOpen: false });
+      if (this.dc === channel) this.patchState({ dataChannelOpen: false });
     };
     channel.onmessage = (ev) => {
+      if (this.dc !== channel) return;
       try {
-        const msg = JSON.parse(String(ev.data)) as DataChannelChunkMessage;
+        const msg = JSON.parse(String(ev.data));
+        if (msg?.type === 'flipbook-cue') {
+          if (!this.state.snapshot || msg.room !== this.state.snapshot.code || typeof msg.attempt !== 'string' ||
+            msg.attempt.length > 64 || !['offer', 'ready', 'start', 'cancel'].includes(msg.action)) return;
+          for (const listener of this.flipbookCueListeners) listener(msg);
+          return;
+        }
         this.handleDataChannelChunk(msg);
       } catch {
         // ignore invalid chunk
@@ -714,10 +751,12 @@ class MomentosRealtimeClient {
   }
 
   public async startWebRtcNegotiation(): Promise<void> {
+    if (this.state.role !== 'host' ||
+        !this.state.snapshot?.participants.some(p => p.role === 'guest' && p.connected)) return;
     this.cleanupWebRtc();
     if (typeof RTCPeerConnection === 'undefined') return;
 
-    this.patchState({ webrtcState: 'connecting', remoteStream: null });
+    this.patchState({ webrtcState: 'connecting', remoteStream: null, dataChannelOpen: false });
     const pc = this.ensurePeerConnection();
     // Negotiate both camera directions even when users are still choosing a theme.
     // Camera tracks can then start on either device without another offer.
@@ -729,12 +768,13 @@ class MomentosRealtimeClient {
       await this.attachCameraTrack(pc);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
+      if (this.pc !== pc) return;
       this.sendWebRtcSignal({
         kind: 'offer',
         sdp: offer.sdp,
       });
     } catch {
-      this.patchState({ webrtcState: 'failed' });
+      if (this.pc === pc) this.patchState({ webrtcState: 'failed' });
     }
   }
 
@@ -760,6 +800,8 @@ class MomentosRealtimeClient {
   ): Promise<void> {
     if (fromRole === this.state.role) return;
     if (typeof RTCPeerConnection === 'undefined') return;
+    if ((signal.kind === 'offer' && this.state.role !== 'guest') ||
+        (signal.kind === 'answer' && this.state.role !== 'host')) return;
 
     const pc = this.ensurePeerConnection();
     try {
@@ -771,6 +813,7 @@ class MomentosRealtimeClient {
         await this.attachCameraTrack(pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
+        if (this.pc !== pc) return;
         this.sendWebRtcSignal({
           kind: 'answer',
           sdp: answer.sdp,
@@ -792,7 +835,7 @@ class MomentosRealtimeClient {
         for (const candidate of pending) await pc.addIceCandidate(candidate);
       }
     } catch {
-      this.patchState({ webrtcState: 'failed' });
+      if (this.pc === pc) this.patchState({ webrtcState: 'failed' });
     }
   }
 
@@ -1271,6 +1314,7 @@ class MomentosRealtimeClient {
       }
       case 'room:turn': {
         this.turnServer = { urls: msg.urls, username: msg.username, credential: msg.credential };
+        this.patchState({ turnAvailable: true });
         break;
       }
       case 'room:joined': {
@@ -1298,7 +1342,7 @@ class MomentosRealtimeClient {
         break;
       }
       case 'room:snapshot': {
-        const prevCount = this.state.snapshot?.participants.length ?? 0;
+        const guestWasConnected = this.state.snapshot?.participants.some(p => p.role === 'guest' && p.connected);
         this.patchState({
           snapshot: this.mergeMedia(msg.snapshot),
           ...(msg.snapshot.connectionState !== 'connected' || (!msg.snapshot.countdown && msg.snapshot.phase !== 'review')
@@ -1307,8 +1351,8 @@ class MomentosRealtimeClient {
         });
         if (
           this.state.role === 'host' &&
-          prevCount < 2 &&
-          msg.snapshot.participants.length === 2
+          !guestWasConnected &&
+          msg.snapshot.participants.some(p => p.role === 'guest' && p.connected)
         ) {
           void this.startWebRtcNegotiation();
         }

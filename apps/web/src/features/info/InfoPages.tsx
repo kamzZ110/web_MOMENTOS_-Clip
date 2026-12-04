@@ -185,7 +185,7 @@ export const ModesInfoPage: React.FC<InfoPageProps> = ({
             Satu studio untuk foto <span className="font-upright-serif">sendiri</span> maupun berdua.
           </h1>
           <p className="text-muted" style={{ fontSize: '1.05rem' }}>
-            Momentos mengutamakan pengalaman Classic Photobooth yang ringan: mulai dari
+            Momentos Clip mengutamakan pengalaman Classic Photobooth yang ringan: mulai dari
             Solo yang instan hingga Duo untuk pasangan, sahabat, dan keluarga jarak jauh.
           </p>
         </div>
@@ -321,7 +321,7 @@ export const StudioFeaturesPage: React.FC<InfoPageProps> = ({
           </h1>
           <p className="text-muted" style={{ fontSize: '1.05rem' }}>
             Dari pemilihan template hingga pengeditan bersama, setiap alat di studio
-            Momentos dirancang agar tidak menghalangi kualitas asli fotomu.
+            Momentos Clip dirancang agar tidak menghalangi kualitas asli fotomu.
           </p>
         </div>
 
@@ -466,7 +466,7 @@ export const PrivacyInfoPage: React.FC<InfoPageProps> = ({
   const PRIVACY_FAQS = [
     {
       num: '01',
-      q: 'Mengapa Momentos tidak menyediakan fitur akun atau riwayat foto?',
+      q: 'Mengapa Momentos Clip tidak menyediakan fitur akun atau riwayat foto?',
       a: 'Agar kamu bisa langsung berfoto tanpa menyerahkan alamat email, nomor telepon, atau data pribadi. Unduh foto yang ingin kamu simpan sebelum meninggalkan sesi.',
     },
     {

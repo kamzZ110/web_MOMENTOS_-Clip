@@ -113,6 +113,44 @@ const INITIAL_FRAMES: CapturedFrame[] = [
 
 export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) => {
   const [activeScreen, showScreen] = useState<ScreenId>(() => initialScreen ?? screenForPath(window.location.pathname));
+  useEffect(() => {
+    if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const selector = '#main-content section, #main-content .page-intro, #main-content .clean-card, .site-footer-grid';
+    const observed = new WeakSet<Element>();
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.remove('clip-awaiting');
+        entry.target.classList.add('clip-revealing');
+        observer.unobserve(entry.target);
+      }
+    });
+    const observe = (section: Element) => {
+      if (observed.has(section)) return;
+      observed.add(section);
+      if (section.getBoundingClientRect().top < window.innerHeight) return;
+      section.classList.add('clip-awaiting');
+      observer.observe(section);
+    };
+    document.querySelectorAll(selector).forEach(observe);
+    const mutations = new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          if (node.matches(selector)) observe(node);
+          node.querySelectorAll(selector).forEach(observe);
+        }
+      }
+    });
+    const main = document.getElementById('main-content');
+    if (main) mutations.observe(main, { childList: true, subtree: true });
+    return () => {
+      mutations.disconnect();
+      observer.disconnect();
+      document.querySelectorAll('.clip-awaiting, .clip-revealing').forEach(section => section.classList.remove('clip-awaiting', 'clip-revealing'));
+    };
+  }, [activeScreen]);
+
   const setActiveScreen = (screen: ScreenId) => {
     const path = isPublicScreen(screen) ? publicPages[screen].path : '/booth/';
     if (window.location.pathname !== path || window.location.search) {
@@ -129,7 +167,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
   }, []);
   useEffect(() => {
     const page = isPublicScreen(activeScreen) ? publicPages[activeScreen] : null;
-    document.title = page?.title ?? 'Studio Foto | MOMENTOS';
+    document.title = page?.title ?? 'Studio Foto | Momentos Clip';
     const meta = (key: string, content: string, attr = 'name') => {
       const tag = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`) ?? document.createElement('meta');
       tag.setAttribute(attr, key);
@@ -367,12 +405,32 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
 
   return (
     <>
+      <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute', pointerEvents: 'none' }}>
+        <defs colorInterpolationFilters="sRGB">
+          <filter id="clip-berry">
+            <feColorMatrix type="saturate" values="0" />
+            <feComponentTransfer>
+              <feFuncR type="table" tableValues=".32 .73 1" />
+              <feFuncG type="table" tableValues=".06 .39 .96" />
+              <feFuncB type="table" tableValues=".19 .51 .89" />
+            </feComponentTransfer>
+          </filter>
+          <filter id="clip-tungsten"><feComponentTransfer>
+            <feFuncR type="table" tableValues=".03 .53 1" /><feFuncG type="table" tableValues=".04 .45 .94" />
+            <feFuncB type="table" tableValues=".15 .42 .78" />
+          </feComponentTransfer></filter>
+          <filter id="clip-cross"><feComponentTransfer>
+            <feFuncR type="table" tableValues=".05 .45 1" /><feFuncG type="table" tableValues=".13 .54 .89" />
+            <feFuncB type="table" tableValues=".07 .45 .98" />
+          </feComponentTransfer></filter>
+        </defs>
+      </svg>
       <a href="#main-content" className="skip-link">
         Lewati ke Konten Utama
       </a>
 
       {activeScreen === 'home' && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
-        '@context': 'https://schema.org', '@type': 'WebApplication', name: 'MOMENTOS', inLanguage: 'id',
+        '@context': 'https://schema.org', '@type': 'WebApplication', name: 'Momentos Clip', inLanguage: 'id',
         applicationCategory: 'MultimediaApplication', operatingSystem: 'Web', description: publicPages.home.description,
       }).replaceAll('<', '\\u003c') }} />}
       <SeasonalAmbient

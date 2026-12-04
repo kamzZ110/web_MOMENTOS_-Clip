@@ -32,7 +32,12 @@ export type PhotoFilterId =
   | 'kodak-portra'
   | 'cyber-sky'
   | 'faded-matte'
-  | 'hi-pop';
+  | 'hi-pop'
+  | 'direct-flash'
+  | 'tungsten-night'
+  | 'soft-silver'
+  | 'cross-process'
+  | 'berry-duotone';
 
 export interface PhotoFilterPreset {
   id: PhotoFilterId;
@@ -108,6 +113,11 @@ export const PHOTO_FILTER_PRESETS: PhotoFilterPreset[] = [
     previewBg: 'linear-gradient(135deg, #fbcfe8 0%, #ddd6fe 100%)',
     description: 'Cerah, kontras bersih, dan warna vibran ala booth Korea/Jepang.',
   },
+  { id: 'direct-flash', name: 'Direct Flash', badge: 'Flash', cssFilter: 'brightness(1.10) contrast(1.19) saturate(0.91)', previewBg: '#faf1ea', description: 'Kontras kamera saku dengan highlight yang terang.' },
+  { id: 'tungsten-night', name: 'Tungsten Night', badge: 'Night', cssFilter: 'url(#clip-tungsten)', previewBg: '#c2916f', description: 'Bayangan biru tua dengan bagian terang berwarna amber.' },
+  { id: 'soft-silver', name: 'Soft Silver', badge: 'Silver', cssFilter: 'grayscale(1) contrast(0.83) brightness(1.10)', previewBg: '#c8c5c4', description: 'Gradasi perak dengan kontras potret yang lembut.' },
+  { id: 'cross-process', name: 'Cross Process', badge: 'Slide', cssFilter: 'url(#clip-cross)', previewBg: '#abbea2', description: 'Bayangan hijau dan sentuhan magenta pada highlight.' },
+  { id: 'berry-duotone', name: 'Berry Duotone', badge: 'Duo', cssFilter: 'url(#clip-berry)', previewBg: '#cd7895', description: 'Warna berry dan krem bergaya poster dua tinta.' },
 ];
 
 export type TemplateLayoutId =
@@ -253,7 +263,12 @@ export type FlipbookEffectOverlayId =
   | 'floating-hearts'
   | 'disco-sparkles'
   | 'comic-pop'
-  | 'film-grain';
+  | 'film-grain'
+  | 'crystal-snow'
+  | 'petal-drift'
+  | 'edge-light-leak'
+  | 'postcard-corners'
+  | 'rain-on-glass';
 
 export interface FlipbookOverlayEffect {
   id: FlipbookEffectOverlayId;
@@ -269,6 +284,11 @@ export const FLIPBOOK_OVERLAY_EFFECTS: FlipbookOverlayEffect[] = [
   { id: 'disco-sparkles', label: 'Disco Sparkles', icon: '✨', description: 'Kilauan bintang & light leak bergerak.' },
   { id: 'comic-pop', label: 'Comic Pop-Art', icon: '💥', description: 'Aksen garis kecepatan & bubble ekspresi.' },
   { id: 'film-grain', label: 'Analog Dust & Grain', icon: '📽️', description: 'Serat film 8mm & bingkai bergetar halus.' },
+  { id: 'crystal-snow', label: 'Crystal Snow', icon: '❄️', description: 'Kristal salju berputar di tepi foto.' },
+  { id: 'petal-drift', label: 'Petal Drift', icon: '🌸', description: 'Kelopak sakura melayang tertiup angin.' },
+  { id: 'edge-light-leak', label: 'Edge Light Leak', icon: '🌅', description: 'Sapuan cahaya amber dan rose pada tepi film.' },
+  { id: 'postcard-corners', label: 'Postcard Corners', icon: '💌', description: 'Cap kota menghiasi sudut kartu pos.' },
+  { id: 'rain-on-glass', label: 'Rain on Glass', icon: '💧', description: 'Tetes hujan meluncur pelan pada kaca.' },
 ];
 
 export interface ClassicCameraEffects {

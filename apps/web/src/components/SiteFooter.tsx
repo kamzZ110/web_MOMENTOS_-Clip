@@ -1,14 +1,13 @@
 import type { MouseEvent } from 'react';
 import { publicPages, type PublicScreen } from '../app/publicPages';
 
-// Isi data resmi MOMENTOS di sini ketika kontak dan akun sosial sudah tersedia.
+// Isi data resmi Momentos Clip di sini ketika kontak dan akun sosial sudah tersedia.
 const footerContent = {
-  name: 'MOMENTOS',
   description: 'Photobooth online untuk foto sendiri atau berdua dari lokasi berbeda. Abadikan momenmu dengan Classic dan Flipbook.',
   email: '',
   instagramUrl: '',
   tiktokUrl: '',
-  copyrightOwner: 'MOMENTOS',
+  copyrightOwner: 'Momentos Clip',
 };
 
 const footerGroups = [
@@ -41,7 +40,7 @@ export function SiteFooter({ onSelectScreen }: SiteFooterProps) {
         <div className="site-footer-grid">
           <div className="site-footer-about">
             <a className="site-footer-brand" href={publicPages.home.path} onClick={event => navigate(event, 'home')}>
-              {footerContent.name}
+              Momentos <span className="brand-clip">Clip</span>
             </a>
             <p>{footerContent.description}</p>
           </div>

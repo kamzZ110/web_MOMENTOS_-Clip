@@ -2,7 +2,8 @@ import type { BoothMode } from '@momentos/shared';
 
 export type EffectDemoId =
   | 'kiss-relay' | 'comic-boom' | 'wink-spark' | 'bunny-peace'
-  | 'magic-wipe' | 'power-up-duo' | 'nope-shake' | 'color-trail-wave';
+  | 'magic-wipe' | 'power-up-duo' | 'nope-shake' | 'color-trail-wave'
+  | 'smile-bloom' | 'nod-snap' | 'finger-heart' | 'brow-spotlight' | 'high-five-link';
 
 export interface EffectDemo {
   id: EffectDemoId;
@@ -34,4 +35,14 @@ export const EFFECT_DEMOS: readonly EffectDemo[] = [
   { id: 'color-trail-wave', mode: 'duo', name: 'Color Trail Wave', color: '#85c6ef',
     gestures: ['Lambaikan tangan ke tengah', 'Lambaikan tangan ke tengah'],
     result: 'Dua jejak warna bertemu dan pecah seperti kembang api.' },
+  { id: 'smile-bloom', mode: 'solo', name: 'Smile Bloom', color: '#f39cb0',
+    gestures: ['Senyum ke kamera'], result: 'Bunga mekar dari sisi pipi.' },
+  { id: 'nod-snap', mode: 'solo', name: 'Nod Snap', color: '#faf0d6',
+    gestures: ['Angguk sekali'], result: 'Bingkai foto instan turun ke dalam frame.' },
+  { id: 'finger-heart', mode: 'solo', name: 'Finger Heart', color: '#ee6588',
+    gestures: ['Silangkan ibu jari dan telunjuk dekat pipi'], result: 'Hati kecil melayang dari ujung jari.' },
+  { id: 'brow-spotlight', mode: 'solo', name: 'Brow Spotlight', color: '#fdd295',
+    gestures: ['Angkat kedua alis'], result: 'Dua sorot hangat terbuka dan bintang berkilau.' },
+  { id: 'high-five-link', mode: 'duo', name: 'High-Five Link', color: '#84c0e8',
+    gestures: ['Angkat telapak ke tengah', 'Angkat telapak ke tengah'], result: 'Dua cincin bertemu di antara kamera.' },
 ];

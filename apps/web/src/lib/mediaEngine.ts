@@ -554,25 +554,83 @@ export function drawFlipbookRecordingOverlay(
 ): void {
   if (overlayId === 'none') return;
   ctx.save();
-  if (overlayId === 'confetti-burst') {
-    const items = ['🎊', '✨', '🎉', '🌸', '⭐'];
-    ctx.font = '22px sans-serif';
-    items.forEach((ic, idx) => {
-      const px = width * (idx + 0.45) / items.length;
-      const py = 32 + ((frameIndex * 13 + idx * 42) % (height - 64));
-      ctx.fillText(ic, px, py);
-    });
-  } else if (overlayId === 'floating-hearts') {
-    ctx.font = '24px sans-serif';
-    const lift = (frameIndex * 8) % (height - 56);
-    ctx.fillText('💖', 28, height - 28 - lift);
-    ctx.fillText('🫶', width - 58, height - 42 - ((lift + 75) % (height - 56)));
-  } else if (overlayId === 'disco-sparkles') {
-    ctx.fillStyle =
-      frameIndex % 2 === 0 ? 'rgba(240, 123, 174, 0.18)' : 'rgba(96, 165, 250, 0.18)';
+  const phase = frameIndex / Math.max(1, totalFrames);
+  const tau = Math.PI * 2;
+  if (overlayId === 'edge-light-leak') {
+    const shift = (1 - Math.cos(phase * tau)) / 2;
+    const gradient = ctx.createLinearGradient(0, 0, width, height * .15);
+    gradient.addColorStop(0, `rgba(255,177,79,${.2 + shift * .48})`);
+    gradient.addColorStop(.38, 'rgba(255,190,130,0)');
+    gradient.addColorStop(.65, 'rgba(235,100,151,0)');
+    gradient.addColorStop(1, `rgba(235,100,151,${.58 - shift * .4})`);
+    ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, width, height);
-    ctx.font = '20px sans-serif';
-    ctx.fillText('✨', 36 + ((frameIndex * 21) % (width - 90)), 42);
+  } else if (overlayId === 'postcard-corners') {
+    for (const [index, city] of ['JAKARTA', 'BANDUNG'].entries()) {
+      ctx.save();
+      const entry = Math.min(1, Math.max(0, (phase - index * .1) * 7));
+      ctx.globalAlpha = Math.min(1, entry, (1 - phase) * 8) * .85;
+      ctx.translate(width * (index ? .85 : .15), height * (index ? .82 : .18) - (1 - entry) * height * .07);
+      ctx.rotate(index ? .14 : -.14);
+      ctx.strokeStyle = ctx.fillStyle = index ? '#436e89' : '#984663';
+      ctx.lineWidth = Math.max(1, width / 280);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, width * .10, height * .066, 0, 0, tau);
+      ctx.stroke();
+      ctx.font = `bold ${width * .025}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(city, 0, 0);
+      ctx.restore();
+    }
+  } else if (overlayId !== 'comic-pop' && overlayId !== 'film-grain') {
+    const count = overlayId === 'floating-hearts' ? 10 : 24;
+    for (let i = 0; i < count; i++) {
+      const travel = (phase + i * .618034) % 1;
+      const sway = Math.sin(travel * tau + i);
+      const side = ((i * .381966) % 1) * .24;
+      const x = (i % 2 ? 1 - side : side) + sway * .025;
+      const size = Math.min(width, height) * (.012 + ((i * .41) % 1) * .025);
+      const rising = overlayId === 'floating-hearts';
+      ctx.save();
+      ctx.translate(x * width, (rising ? 1 - travel : travel) * height);
+      ctx.globalAlpha = Math.min(1, travel * 9, (1 - travel) * 9) * .85;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(.8, size * .14);
+      if (overlayId === 'rain-on-glass') {
+        ctx.strokeStyle = '#d6e8f4'; ctx.fillStyle = '#e1f2ff99';
+        ctx.beginPath(); ctx.moveTo(0, -size * 2); ctx.lineTo(-size * .25, 0); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(-size * .25, 0, size * .22, size * .35, .2, 0, tau); ctx.fill();
+      } else if (overlayId === 'crystal-snow') {
+        ctx.rotate(sway + i); ctx.strokeStyle = i % 2 ? '#f5fbff' : '#a0cdec';
+        ctx.beginPath();
+        for (let arm = 0; arm < 6; arm++) {
+          ctx.moveTo(0, 0); ctx.lineTo(0, -size);
+          ctx.moveTo(-size * .28, -size * .79); ctx.lineTo(0, -size * .54); ctx.lineTo(size * .28, -size * .79);
+          ctx.rotate(tau / 6);
+        }
+        ctx.stroke();
+      } else if (overlayId === 'petal-drift') {
+        ctx.rotate(i + sway * 1.4); ctx.scale(.7 + .3 * sway, 1);
+        ctx.fillStyle = i % 2 ? '#f4acc7' : '#ffe0e7'; ctx.beginPath();
+        ctx.moveTo(0, size); ctx.bezierCurveTo(-size, 0, -size * .8, -size * 1.4, 0, -size * .68);
+        ctx.bezierCurveTo(size * .9, -size * 1.4, size * .7, 0, 0, size); ctx.fill();
+      } else if (overlayId === 'disco-sparkles') {
+        ctx.scale(.65 + .35 * sway, .65 + .35 * sway);
+        ctx.fillStyle = i % 2 ? '#ffeaa8' : '#ffd2ec'; ctx.beginPath();
+        ctx.moveTo(0,-size); ctx.quadraticCurveTo(0,0,size,0); ctx.quadraticCurveTo(0,0,0,size);
+        ctx.quadraticCurveTo(0,0,-size,0); ctx.quadraticCurveTo(0,0,0,-size); ctx.fill();
+      } else if (rising) {
+        ctx.fillStyle = i % 2 ? '#f7adca' : '#d95686';
+        ctx.beginPath(); ctx.moveTo(0,size);
+        ctx.bezierCurveTo(-size*1.8,-size*.3,-size*.6,-size*1.45,0,-size*.4);
+        ctx.bezierCurveTo(size*.6,-size*1.45,size*1.8,-size*.3,0,size); ctx.fill();
+      } else {
+        ctx.rotate(i + tau * travel); ctx.fillStyle = ['#e89cba','#ffe09c','#8ec3e2'][i % 3];
+        ctx.fillRect(-size / 2, -size / 3, size, size * (.25 + Math.abs(sway) * .45));
+      }
+      ctx.restore();
+    }
   } else if (overlayId === 'comic-pop') {
     ctx.fillStyle = '#FBBF24';
     ctx.strokeStyle = '#18181B';

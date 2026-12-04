@@ -11,6 +11,8 @@ interface GestureTrackingOptions {
   remoteStream?: MediaStream | null;
   enabled: boolean;
   effect: EffectDemo | null;
+  prepareEffect?: EffectDemo | null;
+  recording?: boolean;
   duo?: boolean;
   localIsGuest?: boolean;
   mirror?: boolean;
@@ -22,7 +24,7 @@ interface GestureTrackingOptions {
 const PAIR_WINDOW_MS = 4000;
 
 export function useLiveGestureEffect({
-  videoRef, remoteVideoRef = videoRef, remoteStream = null, enabled, effect, duo = false,
+  videoRef, remoteVideoRef = videoRef, remoteStream = null, enabled, effect, prepareEffect, recording = false, duo = false,
   localIsGuest = false, mirror = true, localAccessory = false, remoteAccessory = false, retry = 0,
 }: GestureTrackingOptions) {
   const plan = effect ? gesturePlan(effect.id, duo) : null;
@@ -31,12 +33,16 @@ export function useLiveGestureEffect({
   const localKind = localIsGuest ? secondKind : firstKind;
   const remoteKind = localIsGuest ? firstKind : secondKind;
   const needsFace = (kind: typeof localKind) => !!kind && (!needsHands(kind) || kind === 'peace');
-  const localFaceEnabled = enabled && (localAccessory || needsFace(localKind));
-  const remoteFaceEnabled = enabled && duo && !!remoteStream && (remoteAccessory || needsFace(remoteKind));
+  const otherPlan = prepareEffect ? gesturePlan(prepareEffect.id, duo) : null;
+  const otherSecond = otherPlan?.second ?? (otherPlan?.combine === 'either' ? otherPlan.first : undefined);
+  const otherLocal = localIsGuest ? otherSecond : otherPlan?.first;
+  const otherRemote = localIsGuest ? otherPlan?.first : otherSecond;
+  const localFaceEnabled = enabled && (localAccessory || needsFace(localKind) || needsFace(otherLocal));
+  const remoteFaceEnabled = enabled && duo && !!remoteStream && (remoteAccessory || needsFace(remoteKind) || needsFace(otherRemote));
   const local = useFaceAccessoryTracking(videoRef, localFaceEnabled, null, retry);
   const remote = useFaceAccessoryTracking(remoteVideoRef, remoteFaceEnabled, remoteStream, retry);
-  const localHand = useHandTracking(videoRef, enabled && needsHands(localKind), null, retry);
-  const remoteHand = useHandTracking(remoteVideoRef, enabled && duo && !!remoteStream && needsHands(remoteKind), remoteStream, retry);
+  const localHand = useHandTracking(videoRef, enabled && (needsHands(localKind) || needsHands(otherLocal)), null, retry);
+  const remoteHand = useHandTracking(remoteVideoRef, enabled && duo && !!remoteStream && (needsHands(remoteKind) || needsHands(otherRemote)), remoteStream, retry);
 
   const active = useRef<{ startedAt: number; participant: 0 | 1 } | null>(null);
   const [phase, setPhase] = useState<'waiting' | 'partner' | 'playing'>('waiting');
@@ -105,7 +111,7 @@ export function useLiveGestureEffect({
       window.cancelAnimationFrame(raf);
       active.current = null;
     };
-  }, [enabled, effect, duo, localIsGuest, local.sample, remote.sample, localHand.sample, remoteHand.sample, retry]);
+  }, [enabled, effect, recording, duo, localIsGuest, local.sample, remote.sample, localHand.sample, remoteHand.sample, retry]);
 
   const getVisual = (now: number): GestureVisual | null => {
     if (!effect || !active.current) return null;
@@ -134,11 +140,23 @@ export function useLiveGestureEffect({
         };
       }
     }
+    if (effect.id === 'finger-heart' && hasCameraFrame(video) && box) {
+      const hand = (participantIsLocal ? localHand : remoteHand).sample.current?.result.landmarks[0];
+      if (hand?.[8]) {
+        const crop = cameraCoverCrop(video.videoWidth, video.videoHeight, box);
+        const x = (hand[8].x * video.videoWidth - crop.x) / crop.width;
+        const y = (hand[8].y * video.videoHeight - crop.y) / crop.height;
+        anchor = { x: (box.x + (participantIsLocal && mirror ? 1 - x : x) * box.width) / DEMO_WIDTH,
+          y: (box.y + y * box.height) / DEMO_HEIGHT, scale: duo ? .75 : 1 };
+      }
+    }
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     return { effect, progress: reducedMotion ? 0.75 : elapsed / DEMO_ANIMATION_MS, anchor };
   };
 
   const statuses = [];
+  if (otherLocal) statuses.push(needsHands(otherLocal) ? localHand.status : local.status);
+  if (duo && otherRemote) statuses.push(needsHands(otherRemote) ? remoteHand.status : remote.status);
   // Hand gestures can work independently of face anchoring.
   if (localKind) statuses.push(needsHands(localKind) ? localHand.status : local.status);
   if (duo && remoteKind) statuses.push(needsHands(remoteKind) ? remoteHand.status : remote.status);

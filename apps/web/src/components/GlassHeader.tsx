@@ -36,9 +36,9 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
       <div className="top-header-inner">
         {/* KIRI UJUNG: Brand Momentos */}
         <div className="header-left">
-          <a href="/" className="brand-group" aria-label="MOMENTOS, beranda" onClick={event => navigate(event, 'home')}>
+          <a href="/" className="brand-group" aria-label="Momentos Clip, beranda" onClick={event => navigate(event, 'home')}>
             <MiniCameraStripIcon size={36} variant={isNight ? 'retro' : 'white'} />
-            <span className="brand-title">Momentos</span>
+            <span className="brand-title">Momentos <span className="brand-clip">Clip</span></span>
           </a>
         </div>
 
