@@ -1,7 +1,7 @@
 import { publicPages, type PublicScreen } from '../app/publicPages';
 import React from 'react';
 import type { BoothMode, ScreenId } from '@momentos/shared';
-import { MiniCameraStripIcon } from './InstantCameraRig';
+import { BrandLogo } from './BrandLogo';
 import { ThemeSwitch } from './ThemeSwitch';
 
 interface GlassHeaderProps {
@@ -37,8 +37,7 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
         {/* KIRI UJUNG: Brand Momentos */}
         <div className="header-left">
           <a href="/" className="brand-group" aria-label="Momentos Clip, beranda" onClick={event => navigate(event, 'home')}>
-            <MiniCameraStripIcon size={36} variant={isNight ? 'retro' : 'white'} />
-            <span className="brand-title">Momentos <span className="brand-clip">Clip</span></span>
+            <BrandLogo />
           </a>
         </div>
 

@@ -208,12 +208,51 @@ strong, b {
   user-select: none;
 }
 
-.brand-title {
-  font-family: var(--primitive-font-heading);
-  font-weight: 400;
-  font-size: 1.32rem;
-  letter-spacing: -0.01em;
-  color: var(--primitive-color-ink);
+.brand-logo {
+  --brand-size: 36px;
+  --brand-word-color: #1439a1;
+  --brand-clip-color: #b63638;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.brand-mark {
+  display: block;
+  flex: none;
+  width: var(--brand-size);
+  height: var(--brand-size);
+  margin-inline-end: 3px;
+}
+
+.brand-word,
+.brand-clip {
+  height: var(--brand-size);
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}
+
+.brand-word {
+  aspect-ratio: 273 / 144;
+  background: var(--brand-word-color);
+  mask-image: url('/momentos-cobalt-word.png');
+}
+
+.brand-clip {
+  aspect-ratio: 127 / 144;
+  background: var(--brand-clip-color);
+  mask-image: url('/momentos-cobalt-clip.png');
+}
+
+[data-theme="night"] .brand-logo,
+.site-footer .brand-logo {
+  --brand-word-color: #dce5ff;
+  --brand-clip-color: #ff9b8d;
+}
+
+[data-theme="night"] .brand-mark,
+.site-footer .brand-mark {
+  filter: drop-shadow(0 0 1px #dce5ff);
 }
 
 /* Header Nav Links (Tengah, Weight 350) */
@@ -892,7 +931,6 @@ html[data-theme="night"] .top-header-full {
   border-bottom-color: rgba(255, 255, 255, 0.14);
 }
 
-html[data-theme="night"] .brand-title,
 html[data-theme="night"] .heading-display,
 html[data-theme="night"] .heading-h1,
 html[data-theme="night"] .heading-h2 {
@@ -1327,7 +1365,7 @@ html[data-theme="night"] .camera-asset-img {
 }
 
 .site-footer h2 { font-size: .95rem; font-weight: 700; margin-bottom: 12px; }
-.site-footer-brand { font-size: 1.45rem; font-weight: 700; letter-spacing: -.025em; }
+.site-footer-brand .brand-logo { --brand-size: 40px; }
 .site-footer-about p { max-width: 310px; margin-top: 12px; color: #c5c5c5; }
 .site-footer ul { list-style: none; display: grid; gap: 8px; }
 .site-footer li { min-height: 44px; color: #d6d6d6; overflow-wrap: anywhere; }
@@ -1355,8 +1393,6 @@ html[data-theme="night"] .camera-asset-img {
   .site-footer-grid { grid-template-columns: 1fr; gap: 24px; }
 }
 
-.brand-clip { color: #ae2c57; }
-[data-theme="night"] .brand-clip { color: #ffb5d0; }
 .city-backdrop {
   position: absolute;
   inset: 0 -4% 10%;

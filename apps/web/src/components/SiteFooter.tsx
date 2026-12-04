@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react';
 import { publicPages, type PublicScreen } from '../app/publicPages';
+import { BrandLogo } from './BrandLogo';
 
 // Isi data resmi Momentos Clip di sini ketika kontak dan akun sosial sudah tersedia.
 const footerContent = {
@@ -39,8 +40,8 @@ export function SiteFooter({ onSelectScreen }: SiteFooterProps) {
       <div className="site-footer-inner">
         <div className="site-footer-grid">
           <div className="site-footer-about">
-            <a className="site-footer-brand" href={publicPages.home.path} onClick={event => navigate(event, 'home')}>
-              Momentos <span className="brand-clip">Clip</span>
+            <a className="brand-group site-footer-brand" href={publicPages.home.path} onClick={event => navigate(event, 'home')}>
+              <BrandLogo />
             </a>
             <p>{footerContent.description}</p>
           </div>
