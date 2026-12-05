@@ -214,7 +214,7 @@ strong, b {
   --brand-clip-color: #b63638;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 6px;
 }
 
 .brand-mark {
@@ -222,26 +222,22 @@ strong, b {
   flex: none;
   width: var(--brand-size);
   height: var(--brand-size);
-  margin-inline-end: 3px;
-}
-
-.brand-word,
-.brand-clip {
-  height: var(--brand-size);
-  mask-size: contain;
-  mask-repeat: no-repeat;
 }
 
 .brand-word {
-  aspect-ratio: 273 / 144;
-  background: var(--brand-word-color);
-  mask-image: url('/momentos-cobalt-word.png');
+  color: var(--brand-word-color);
+  font-family: var(--primitive-font-heading);
+  font-size: calc(var(--brand-size) * .62);
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .brand-clip {
-  aspect-ratio: 127 / 144;
-  background: var(--brand-clip-color);
-  mask-image: url('/momentos-cobalt-clip.png');
+  color: var(--brand-clip-color);
+  font-family: var(--font-display-accent);
+  font-size: 1.28em;
+  font-weight: 700;
 }
 
 [data-theme="night"] .brand-logo,
