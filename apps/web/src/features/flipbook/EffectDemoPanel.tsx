@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { DEMO_ANIMATION_MS, DEMO_HEIGHT, DEMO_WIDTH, drawEffectDemo, drawLiveGestureEffect } from './drawEffectDemo';
 import { EFFECT_DEMOS, type EffectDemo, type EffectDemoId } from './effectDemos';
 import { DemoCameraSurface, useDemoCamera } from './DemoCamera';
@@ -32,6 +32,52 @@ export function EffectDemoPicker({ selected, onSelect }: EffectDemoPickerProps) 
             onClick={() => onSelect(effect.id)}>
             <span className="effect-demo-swatch" style={{ background: effect.color }} aria-hidden="true" />
             {effect.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function GestureEffectThumbnail({ effect }: { effect: EffectDemo }) {
+  const thumbnail = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = thumbnail.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    ctx.setTransform(canvas.width / DEMO_WIDTH, 0, 0, canvas.height / DEMO_HEIGHT, 0, 0);
+    drawEffectDemo(ctx, effect, [true, effect.mode === 'duo'], 0.46);
+  }, [effect]);
+
+  return <canvas ref={thumbnail} width={256} height={144} aria-hidden="true" />;
+}
+
+interface GestureEffectRailProps {
+  label: string;
+  emptyLabel: string;
+  effects: readonly EffectDemo[];
+  selectedId: EffectDemoId | 'none';
+  onSelect: (id: EffectDemoId | 'none') => void;
+}
+
+export function GestureEffectRail({ label, emptyLabel, effects, selectedId, onSelect }: GestureEffectRailProps) {
+  const labelId = useId();
+
+  return (
+    <div className="gesture-effect-picker">
+      <h3 id={labelId}>{label}</h3>
+      <div className="gesture-effect-rail" role="group" aria-labelledby={labelId}>
+        <button type="button" className="gesture-effect-choice" aria-pressed={selectedId === 'none'}
+          onClick={() => onSelect('none')}>
+          <span className="gesture-effect-empty" aria-hidden="true" />
+          <span>{emptyLabel}</span>
+        </button>
+        {effects.map(effect => (
+          <button type="button" key={effect.id} className="gesture-effect-choice"
+            aria-pressed={selectedId === effect.id} title={effect.result} onClick={() => onSelect(effect.id)}>
+            <GestureEffectThumbnail effect={effect} />
+            <span>{effect.name}</span>
           </button>
         ))}
       </div>

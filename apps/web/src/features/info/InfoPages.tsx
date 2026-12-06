@@ -44,8 +44,8 @@ export const HowItWorksPage: React.FC<InfoPageProps> = ({
               },
               {
                 num: '02',
-                title: 'Atur Kamera, Filter & Tekan Ready',
-                desc: 'Pilih jumlah pose (1 sampai 8 take) dan filter warna. Pada Mode Duo, kedua peserta menekan tombol Ready agar aba-aba hitung mundur berjalan serentak.',
+                title: 'Atur Kamera dan Filter',
+                desc: 'Pilih jumlah pose (1 sampai 8 take) dan filter warna. Pada Mode Duo, Host memulai hitung mundur setelah kedua peserta terhubung.',
                 bg: '#EBF4FD',
               },
               {
@@ -241,7 +241,7 @@ export const ModesInfoPage: React.FC<InfoPageProps> = ({
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <span>✓ Kode room privat dengan batas tegas maksimal 2 peserta</span>
-                <span>✓ Tombol Ready Check bersama sebelum hitung mundur</span>
+                <span>✓ Hitung mundur sinkron yang dimulai Host</span>
                 <span>✓ Persetujuan Host saat Guest meminta retake pose</span>
                 <span>✓ Editor kolaboratif dengan Personal Undo masing-masing</span>
               </div>

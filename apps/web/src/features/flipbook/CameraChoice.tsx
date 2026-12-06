@@ -59,7 +59,10 @@ export function CameraChoice({ label, selected, onSelect, cssFilter, accessory, 
           nose: point(0.762, 0.169),
         }, 0);
       }
-      if (overlay) drawFlipbookRecordingOverlay(ctx, overlay, 3, FLIPBOOK_CAPTURE_FRAME_COUNT, SIZE, SIZE);
+      if (overlay) {
+        const previewFrame = Math.round(FLIPBOOK_CAPTURE_FRAME_COUNT * (overlay === 'confetti-burst' ? .14 : .46));
+        drawFlipbookRecordingOverlay(ctx, overlay, previewFrame, FLIPBOOK_CAPTURE_FRAME_COUNT, SIZE, SIZE);
+      }
     }).catch(() => {
       // The text label remains usable when the sample cannot be loaded.
     });

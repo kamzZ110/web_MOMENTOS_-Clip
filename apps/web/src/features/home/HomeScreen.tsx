@@ -18,7 +18,7 @@ const FAQ_ITEMS = [
   {
     num: '02',
     q: 'Bagaimana cara kerja Mode Duo kalau kami berada di kota yang berbeda?',
-    a: 'Host membuat Room lalu membagikan kode ke 1 teman (Guest). Setelah keduanya terhubung dan menekan Ready, countdown berjalan sinkron dan kedua perangkat mengambil frame lokal pada target waktu yang sama.',
+    a: 'Host membuat room lalu membagikan kode ke satu teman. Setelah keduanya terhubung, Host memulai hitung mundur dan kedua perangkat mengambil foto pada waktu yang sama.',
   },
   {
     num: '03',
@@ -183,7 +183,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               02
             </div>
             <h3 className="heading-h2" style={{ marginBottom: 8 }}>
-              Siapkan Kamera &amp; Tekan Ready
+              Siapkan Kamera
             </h3>
             <p className="text-muted" style={{ fontSize: '0.94rem' }}>
               Pilih 1 sampai 8 pose, atur filter warna favoritmu, lalu pastikan

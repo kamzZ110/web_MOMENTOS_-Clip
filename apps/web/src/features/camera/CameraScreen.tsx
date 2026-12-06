@@ -30,6 +30,7 @@ import {
 import { flipbookCameraBoxes, hasCameraFrame } from '../../lib/cameraAccessories';
 import { CameraChoice } from '../flipbook/CameraChoice';
 import { CameraAccessoryRail } from '../flipbook/CameraAccessoryPanel';
+import { DuoVoiceControls } from '../../components/DuoVoiceControls';
 import { useFaceAccessoryTracking } from '../flipbook/useFaceAccessoryTracking';
 
 interface CameraScreenProps {
@@ -121,11 +122,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     (Boolean(remoteStream) && remoteAccessory !== 'none');
   const syncedRemotePhoto = activeRole === 'guest' ? frames[currentShot]?.imageDataUrl : frames[currentShot]?.guestImageDataUrl;
   const roomCode = liveSnapshot?.code ?? '';
-  const hostReady = Boolean(liveSnapshot?.participants.find(p => p.role === 'host')?.ready);
-  const guestReady = Boolean(liveSnapshot?.participants.find(p => p.role === 'guest')?.ready);
-  const myReady = activeRole === 'host' ? hostReady : guestReady;
   const bothConnected = liveSnapshot?.participants.length === 2 && liveSnapshot.participants.every(p => p.connected);
-  const bothReady = bothConnected && hostReady && guestReady;
   const prompt = liveSnapshot?.retakePrompt;
   const photo = frames[currentShot];
   const myPhoto = isDuo && activeRole === 'guest' ? photo?.guestImageDataUrl : photo?.imageDataUrl;
@@ -136,7 +133,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   }, [isDuo, prompt?.requestId, prompt?.status]);
 
   const applyDuoEffect = (change: ClassicCameraEffectChange) => {
-    if (!canSetDuoEffects) return;
+    if (!canSetDuoEffects && (change.overlay !== undefined || change.accessory?.role !== activeRole)) return;
     if (liveSnapshot?.mode === 'duo') realtimeClient.syncConfig({ classicCameraEffect: change });
     else setLocalDuoEffects((current) => updateClassicCameraEffects(current, change));
   };
@@ -856,7 +853,8 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                       <div key={role}>
                         <h3>{role === 'host' ? 'Host' : 'Guest'}</h3>
                         <CameraAccessoryRail label={'Aksesori ' + role} selected={activeDuoEffects.accessories[role]}
-                          disabled={!canSetDuoEffects} onSelect={(id) => applyDuoEffect({ accessory: { role, id } })} />
+                          disabled={!canSetDuoEffects && role !== activeRole}
+                          onSelect={(id) => applyDuoEffect({ accessory: { role, id } })} />
                       </div>
                     ))}
                   </div>
@@ -945,7 +943,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                 </button>}
                 {(!myPhoto || approved || !isDuo) && (!isDuo || activeRole === 'host') && (
                   <button type="button" className="btn btn-primary-pop" disabled={busy ||
-                    (isDuo ? !bothReady : waitingForAccessory || (Boolean(myPhoto) && retakesLeft === 0))}
+                    (isDuo ? !bothConnected || Boolean(liveSnapshot?.countdown) : waitingForAccessory || (Boolean(myPhoto) && retakesLeft === 0))}
                     onClick={() => triggerSingleShot()}>
                     {approved || myPhoto ? 'Ulang Foto' : 'Jepret Pose ' + (currentShot + 1)}
                   </button>
@@ -970,8 +968,8 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                       <button className="btn btn-lift" onClick={() => realtimeClient.decideRetake(prompt.requestId, false)}>Pakai foto sebelumnya</button></>)}
                 {isDuo && <p role="status">
                   {busy ? 'Foto sedang diambil.' : !bothConnected ? 'Menunggu Host dan Guest tersambung.' :
-                    bothReady ? (activeRole === 'host' ? 'Keduanya Ready. Tekan Jepret.' : 'Keduanya Ready. Tunggu Host menekan Jepret.') :
-                    (approved ? 'Foto ulang disetujui. ' : '') + `Host: ${hostReady ? 'Ready' : 'belum Ready'} · Guest: ${guestReady ? 'Ready' : 'belum Ready'}.`}
+                    (approved ? 'Foto ulang disetujui. ' : '') +
+                    (activeRole === 'host' ? 'Tekan Jepret untuk mulai.' : 'Tunggu Host memulai hitung mundur.')}
                 </p>}
                 {isDuo && realtimeState?.lastError && <p role="alert">{realtimeState.lastError}</p>}
               </div>
@@ -1063,23 +1061,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
               >
                 🛡️ TURN: {realtimeState?.forceTurnRelay ? 'ON' : 'OFF'}
               </button>}
-              <button
-                type="button"
-                className="btn btn-lift surface-light"
-                style={{
-                  minHeight: 34,
-                  padding: '4px 10px',
-                  fontSize: '0.74rem',
-                  background: hostReady && guestReady ? '#ECF3ED' : '#FFFFFF',
-                  color: '#18181B',
-                }}
-                disabled={Boolean(liveSnapshot?.countdown)}
-                onClick={() => {
-                  realtimeClient.setReady(!myReady);
-                }}
-              >
-                {myReady ? 'Batalkan Ready' : 'Saya Ready'}
-              </button>
+              {roomCode && <DuoVoiceControls key={roomCode} remoteAudio={realtimeState?.remoteAudioStream ?? null} />}
             </div>
           </div>
         )}

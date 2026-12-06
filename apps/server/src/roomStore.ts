@@ -454,9 +454,6 @@ export class RoomStore {
 
     const classicEffect = patch.classicCameraEffect as ClassicCameraEffectChange | undefined;
     if (classicEffect !== undefined) {
-      if (role !== 'host') {
-        return { ok: false, errorCode: 'FORBIDDEN_ROLE', message: 'Hanya Host yang dapat mengatur efek kamera Classic Duo.' };
-      }
       if (room.mode !== 'duo' || !classicEffect || typeof classicEffect !== 'object' ||
         (classicEffect.overlay === undefined && classicEffect.accessory === undefined) ||
         (classicEffect.overlay !== undefined && !FLIPBOOK_OVERLAY_EFFECTS.some(({ id }) => id === classicEffect.overlay)) ||
@@ -465,16 +462,19 @@ export class RoomStore {
           !isCameraAccessoryId(classicEffect.accessory.id)))) {
         return { ok: false, errorCode: 'BAD_REQUEST', message: 'Pilihan efek kamera Classic tidak valid.' };
       }
+      if (role === 'guest' && (classicEffect.overlay !== undefined || classicEffect.accessory?.role !== 'guest')) {
+        return { ok: false, errorCode: 'FORBIDDEN_ROLE', message: 'Guest hanya bisa memilih aksesori sendiri.' };
+      }
     }
 
     if (patch.flipbookAccessory !== undefined) {
-      if (role !== 'host') {
-        return { ok: false, errorCode: 'FORBIDDEN_ROLE', message: 'Hanya Host yang bisa memilih aksesori Duo.' };
-      }
       const accessory = patch.flipbookAccessory as { role?: unknown; id?: unknown } | null;
       if (room.mode !== 'duo' || !accessory ||
         (accessory.role !== 'host' && accessory.role !== 'guest') || !isCameraAccessoryId(accessory.id)) {
         return { ok: false, errorCode: 'BAD_REQUEST', message: 'Pilihan aksesori Duo tidak valid.' };
+      }
+      if (role === 'guest' && accessory.role !== 'guest') {
+        return { ok: false, errorCode: 'FORBIDDEN_ROLE', message: 'Guest hanya bisa memilih aksesori sendiri.' };
       }
       room.flipbookAccessories = {
         host: room.flipbookAccessories?.host ?? 'none',
@@ -541,11 +541,11 @@ export class RoomStore {
     if (room.mode === 'duo') {
       const host = room.participants.find((p) => p.role === 'host');
       const guest = room.participants.find((p) => p.role === 'guest');
-      if (!host?.connected || !guest?.connected || !host.ready || !guest.ready) {
+      if (!host?.connected || !guest?.connected) {
         return {
           ok: false,
           errorCode: 'NOT_READY',
-          message: 'Host dan Guest harus sama-sama terhubung & Ready sebelum countdown.',
+          message: 'Host dan Guest harus sama-sama terhubung sebelum hitung mundur.',
         };
       }
     }

@@ -34,7 +34,7 @@ import {
   realtimeClient,
   type RealtimeClientState,
 } from '../../lib/realtimeClient';
-import { EffectDemoPanel, GestureDemo } from './EffectDemoPanel';
+import { EffectDemoPanel, GestureDemo, GestureEffectRail } from './EffectDemoPanel';
 import { EFFECT_DEMOS, type EffectDemoId } from './effectDemos';
 import { CameraAccessoryDemo, CameraAccessoryRail } from './CameraAccessoryPanel';
 import { CameraChoice } from './CameraChoice';
@@ -42,6 +42,7 @@ import { drawTrackedCameraAccessory, flipbookCameraBoxes, hasCameraFrame } from 
 import { drawLiveGestureEffect } from './drawEffectDemo';
 import { gestureInstructions, gestureStatusText, useLiveGestureEffect } from './useLiveGestureEffect';
 import { recordTimedFlipbook } from './recordTimedFlipbook';
+import { DuoVoiceControls } from '../../components/DuoVoiceControls';
 
 interface FlipbookScreenProps {
   mode: BoothMode;
@@ -116,6 +117,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
     ? EFFECT_DEMOS.find(effect => effect.id === nextId && (effect.id !== 'high-five-link' || mode === 'duo')) : null;
   const secondPhase = !!secondGesture && isRecording && recordedCount >= TOTAL_FRAMES / 2;
   const recordingGesture = secondPhase ? secondGesture : firstGesture;
+  const recordingEffects = EFFECT_DEMOS.filter(effect => mode === 'duo' || effect.id !== 'high-five-link');
 
   const selectDemo = (id: EffectDemoId) => {
     setDemoId(id);
@@ -177,8 +179,9 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
   );
 
   const [duoInvitation, setDuoInvitation] = useState<{ attempt: string; accepted: boolean } | null>(null);
-  const takeActive = isRecording || countdown !== null || duoInvitation !== null;
-  const cameraFilter = takeActive ? takeSettings?.filter ?? selectedFilter : selectedFilter;
+  const captureActive = isRecording || countdown !== null;
+  const takeActive = captureActive || duoInvitation !== null;
+  const cameraFilter = captureActive ? takeSettings?.filter ?? selectedFilter : selectedFilter;
   const activeFilter = PHOTO_FILTER_PRESETS.find((filter) => filter.id === cameraFilter) ?? PHOTO_FILTER_PRESETS[0];
 
   const activeOverlay = useMemo(
@@ -194,12 +197,12 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
   const isDuo = mode === 'duo';
   const guestOnThisDevice = isDuo && realtimeState?.role === 'guest';
   const duoRoom = isDuo && liveSnapshot?.mode === 'duo' ? liveSnapshot : null;
-  const canSetDuoAccessories = !!duoRoom && realtimeState?.role === 'host';
+  const canSetDuoAccessories = !!duoRoom && !!realtimeState?.role;
   const duoAccessories = duoRoom?.flipbookAccessories;
   const selectedLocalAccessory = isDuo ? duoAccessories?.[guestOnThisDevice ? 'guest' : 'host'] ?? 'none' : soloAccessory;
   const selectedRemoteAccessory = isDuo ? duoAccessories?.[guestOnThisDevice ? 'host' : 'guest'] ?? 'none' : 'none';
-  const localAccessory = takeActive ? takeSettings?.local ?? selectedLocalAccessory : selectedLocalAccessory;
-  const remoteAccessory = takeActive ? takeSettings?.remote ?? selectedRemoteAccessory : selectedRemoteAccessory;
+  const localAccessory = captureActive ? takeSettings?.local ?? selectedLocalAccessory : selectedLocalAccessory;
+  const remoteAccessory = captureActive ? takeSettings?.remote ?? selectedRemoteAccessory : selectedRemoteAccessory;
   const hasAccessories = localAccessory !== 'none' || remoteAccessory !== 'none';
   const trackAccessories = step === 4 && !useSimulation && hasAccessories;
   const showPreviewEffects = step === 4 && (trackAccessories || overlayId !== 'none' || !!recordingGesture);
@@ -512,17 +515,21 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
       scheduleRecording(2250);
       return;
     }
-    if (guestOnThisDevice && duoInvitation && !duoInvitation.accepted) {
-      if (realtimeClient.sendFlipbookCue({ action: 'ready', attempt: duoInvitation.attempt })) {
-        setDuoInvitation({ ...duoInvitation, accepted: true });
-      } else cancelInvitation();
-    } else if (!guestOnThisDevice && !duoInvitation) {
+    if (!guestOnThisDevice && !duoInvitation) {
       const attempt = crypto.randomUUID();
       if (realtimeClient.sendFlipbookCue({ action: 'offer', attempt, first: firstGesture.id, second: secondGesture.id })) {
         setDuoInvitation({ attempt, accepted: false });
       } else setRecordingError('Sambungkan kamera Guest sebelum memulai take bersama.');
     }
   };
+
+  useEffect(() => {
+    if (step !== 4 || !guestOnThisDevice || !duoInvitation || duoInvitation.accepted ||
+        !realtimeState?.dataChannelOpen || recordBlocked) return;
+    if (realtimeClient.sendFlipbookCue({ action: 'ready', attempt: duoInvitation.attempt })) {
+      setDuoInvitation({ ...duoInvitation, accepted: true });
+    }
+  }, [step, guestOnThisDevice, duoInvitation, realtimeState?.dataChannelOpen, recordBlocked]);
 
   useEffect(() => {
     if (step !== 4 || !isDuo || !realtimeState?.dataChannelOpen) {
@@ -543,6 +550,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
       if (cue.attempt !== duoInvitation?.attempt) return;
       if (cue.action === 'cancel' || recordBlocked) {
         setDuoInvitation(null);
+        setRecordingError('Take bersama dibatalkan.');
         if (cue.action !== 'cancel') realtimeClient.sendFlipbookCue({ action: 'cancel', attempt: cue.attempt });
         return;
       }
@@ -564,7 +572,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
     const timer = window.setTimeout(() => {
       realtimeClient.sendFlipbookCue({ action: 'cancel', attempt: duoInvitation.attempt });
       setDuoInvitation(null);
-      setRecordingError('Waktu konfirmasi habis. Mulai lagi saat keduanya siap.');
+      setRecordingError('Kamera atau efek pasangan belum selesai disiapkan. Coba mulai lagi.');
     }, 30000);
     return () => window.clearTimeout(timer);
   }, [duoInvitation]);
@@ -751,20 +759,21 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
               <div className="clean-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div>
                   <div style={{ fontSize: '0.8rem', fontWeight: 800, marginBottom: 4 }}>
-                    KLIK CONTOH EFEK INTERAKTIF (6 EFEK)
+                    Contoh overlay
                   </div>
                   <p className="text-muted" style={{ fontSize: '0.8rem' }}>
                   Pilih overlay untuk melihat animasi partikelnya di buku Flipbook.
                   </p>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div className="flipbook-overlay-showcase">
                   {FLIPBOOK_OVERLAY_EFFECTS.map((ov) => {
                     const isSelected = showcaseOverlayId === ov.id;
                     return (
                       <button
                         key={ov.id}
                         type="button"
+                        aria-pressed={isSelected}
                         className={`clean-card interactive ${isSelected ? 'card-tone-rose surface-light' : 'card-tone-neutral'
                           }`}
                         style={{
@@ -1695,7 +1704,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                       <div>
                         <h3>Host</h3>
                         <CameraAccessoryRail label="Aksesori Host" selected={duoAccessories?.host ?? 'none'}
-                          disabled={!canSetDuoAccessories} onSelect={(id) => {
+                          disabled={!canSetDuoAccessories || guestOnThisDevice} onSelect={(id) => {
                             realtimeClient.syncConfig({ flipbookAccessory: { role: 'host', id } });
                           }} />
                       </div>
@@ -1708,7 +1717,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                       </div>
                       {!canSetDuoAccessories && (
                         <p className="text-muted flipbook-camera-control-note">
-                          {duoRoom ? 'Aksesori Duo diatur oleh Host.' : 'Buat atau gabung room Duo untuk memakai aksesori.'}
+                          Buat atau gabung room Duo untuk memakai aksesori.
                         </p>
                       )}
                     </div>
@@ -1728,7 +1737,8 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                     width: '100%',
                   }}
                 >
-                  {duoInvitation && <button type="button" className="btn" onClick={cancelInvitation}>Batalkan undangan</button>}
+                  {roomCode && <DuoVoiceControls key={roomCode} remoteAudio={realtimeState?.remoteAudioStream ?? null} />}
+                  {duoInvitation && <button type="button" className="btn" onClick={cancelInvitation}>Batalkan take</button>}
                   <button
                     type="button"
                     className="btn btn-lift"
@@ -1743,16 +1753,16 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                     type="button"
                     className="btn btn-primary-pop"
                     style={{ minHeight: 50, padding: '10px 28px', fontSize: '0.95rem' }}
-                    disabled={recordBlocked || isRecording || countdown !== null || (!!duoInvitation && (!guestOnThisDevice || duoInvitation.accepted))
-                      || (!!secondGesture && isDuo && (!realtimeState?.dataChannelOpen || (guestOnThisDevice && !duoInvitation)))}
+                    disabled={recordBlocked || takeActive ||
+                      (!!secondGesture && isDuo && (!realtimeState?.dataChannelOpen || guestOnThisDevice))}
                     onClick={handleStartCountdownAndRecord}
                   >
                     {isRecording
                       ? `🔴 Merekam ${recordedCount}/${TOTAL_FRAMES} Frame...`
                       : countdown !== null
                         ? `⏳ Mulai dalam ${countdown}...`
-                        : duoInvitation ? (guestOnThisDevice && !duoInvitation.accepted ? 'Siap rekam bersama' : 'Menunggu pasangan…')
-                        : secondGesture && isDuo && guestOnThisDevice ? 'Menunggu undangan Host'
+                        : duoInvitation ? 'Menyiapkan take bersama…'
+                        : secondGesture && guestOnThisDevice ? 'Menunggu Host memulai take'
                         : 'Mulai Take Flipbook (' + TOTAL_FRAMES + ' Frame · ' + CAPTURE_SECONDS + ' Detik)'}
                   </button>
 
@@ -1825,35 +1835,18 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                 </div>
                 <div className="flipbook-camera-gesture">
                   <h2 className="heading-h3">Efek gestur kamera</h2>
-                  <label className="camera-accessory-picker">
-                    <span>Efek pertama</span>
-                    <select value={recordingGestureId} onChange={event => {
-                      const id = event.target.value;
+                  <GestureEffectRail label="Efek pertama" emptyLabel="Tanpa efek gestur" effects={recordingEffects}
+                    selectedId={firstGesture?.id ?? 'none'} onSelect={id => {
                       if (id === 'none') setRecordingGestureId('none');
-                      else {
-                        const effect = EFFECT_DEMOS.find(item => item.id === id);
-                        if (effect) selectDemo(effect.id);
-                      }
+                      else selectDemo(id);
+                      if (id === nextId) setNextId('none');
                       setShowCameraDemo(false);
-                    }}>
-                      <option value="none">Tanpa efek gestur</option>
-                      {(['solo', 'duo'] as const).map(category => (
-                        <optgroup key={category} label={category === 'solo' ? 'Efek Solo' : isDuo ? 'Efek Duo' : 'Efek Duo (versi Solo)'}>
-                          {EFFECT_DEMOS.filter(item => item.mode === category && (isDuo || item.id !== 'high-five-link')).map(item => (
-                            <option key={item.id} value={item.id}>{item.name}</option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
-                  </label>
-                  {firstGesture && <label className="camera-accessory-picker">
-                    <span>Efek kedua</span>
-                    <select value={secondGesture?.id ?? 'none'} onChange={event => setNextId(event.target.value as EffectDemoId | 'none')}>
-                      <option value="none">Satu efek saja</option>
-                      {EFFECT_DEMOS.filter(item => item.id !== firstGesture.id && (isDuo || item.id !== 'high-five-link')).map(item =>
-                        <option key={item.id} value={item.id}>{item.name}</option>)}
-                    </select>
-                  </label>}
+                    }} />
+                  {firstGesture && (
+                    <GestureEffectRail label="Efek kedua" emptyLabel="Satu efek saja"
+                      effects={recordingEffects.filter(effect => effect.id !== firstGesture.id)}
+                      selectedId={secondGesture?.id ?? 'none'} onSelect={setNextId} />
+                  )}
                   {recordingGesture && (
                     <>
                       <p className="text-muted flipbook-camera-control-note">{gestureInstructions(recordingGesture, isDuo)}. Efek yang terpicu tampil di kamera dan hasil rekaman.</p>

@@ -7,16 +7,12 @@ function duo() {
   const host = store.createRoom({ mode: 'duo', takeCount: 4 });
   const guest = store.joinRoom(host.code, 'Guest');
   assert.ok(guest.ok);
-  const ready = () => {
-    store.setReady(host.code, host.participantId, true);
-    store.setReady(host.code, guest.participantId, true);
-  };
-  return { store, host, guest, ready, code: host.code };
+  return { store, host, guest, code: host.code };
 }
 
-test('each Duo capture and approved retake requires fresh consent', () => {
-  const { store, code, host, guest, ready } = duo();
-  ready();
+test('Host can capture and start approved retakes without a manual Ready step', () => {
+  const { store, code, host } = duo();
+  assert.equal(store.scheduleCountdown(code, 'guest', 1).ok, false);
   const first = store.scheduleCountdown(code, 'host', 1);
   assert.ok(first.ok);
   assert.ok(first.snapshot.participants.every(p => !p.ready));
@@ -29,15 +25,12 @@ test('each Duo capture and approved retake requires fresh consent', () => {
   assert.equal(review.phase, 'review');
   assert.equal(review.syncedFrames[0].guestDataUrl, undefined);
   assert.equal(store.getStoredFrames(code)[0].guestDataUrl, image);
-  assert.equal(store.scheduleCountdown(code, 'host', 2).ok, false);
+  assert.equal(store.scheduleCountdown(code, 'host', 1).ok, false);
 
-  ready();
   const requested = store.requestRetake(code, 'guest', 1);
+  assert.equal(store.scheduleCountdown(code, 'host', 1).ok, false);
   const approved = store.decideRetake(code, 'host', requested.retakePrompt.requestId, true);
   assert.ok(approved.participants.every(p => !p.ready));
-  store.setReady(code, guest.participantId, true);
-  assert.equal(store.scheduleCountdown(code, 'host', 1).ok, false);
-  ready();
   const retake = store.scheduleCountdown(code, 'host', 1);
   assert.ok(retake.ok);
   assert.equal(store.syncCapturedFrame(code, 'guest', 0, id, image), null);
@@ -45,16 +38,30 @@ test('each Duo capture and approved retake requires fresh consent', () => {
   assert.equal(store.syncCapturedFrame(code, 'guest', 0, retake.countdown.attemptId, image).syncedFrames[0].retakes.guest, 1);
 });
 
-test('an interrupted countdown can be retried after fresh consent', () => {
-  const { store, code, ready } = duo();
-  ready();
+test('an interrupted countdown can be retried after Guest reconnects', () => {
+  const { store, code, guest } = duo();
   const first = store.scheduleCountdown(code, 'host', 1);
   assert.ok(first.ok);
   const [expired] = store.expireCountdowns(first.countdown.targetCaptureAtServer + 16_000);
   assert.equal(expired.countdown, null);
+  store.markDisconnected(code, guest.participantId);
   assert.equal(store.scheduleCountdown(code, 'host', 1).ok, false);
-  ready();
+  assert.ok(store.rejoinRoom(code, guest.rejoinToken).ok);
   assert.ok(store.scheduleCountdown(code, 'host', 1).ok);
+});
+
+test('Guest can change their own Classic and Flipbook accessories', () => {
+  const { store, code } = duo();
+  const guestAccessory = { role: 'guest', id: 'santa-hat' };
+  const hostAccessory = { ...guestAccessory, role: 'host' };
+  const classic = store.updateConfig(code, 'guest', { classicCameraEffect: { accessory: guestAccessory } });
+  assert.equal(classic.snapshot?.classicCameraEffects.accessories.guest, guestAccessory.id);
+  const flipbook = store.updateConfig(code, 'guest', { flipbookAccessory: guestAccessory });
+  assert.equal(flipbook.snapshot?.flipbookAccessories.guest, guestAccessory.id);
+  assert.equal(store.updateConfig(code, 'guest', { classicCameraEffect: { accessory: hostAccessory } }).ok, false);
+  assert.equal(store.updateConfig(code, 'guest', { classicCameraEffect: { overlay: 'none', accessory: guestAccessory } }).ok, false);
+  assert.equal(store.updateConfig(code, 'guest', { flipbookAccessory: hostAccessory }).ok, false);
+  assert.ok(store.updateConfig(code, 'host', { flipbookAccessory: guestAccessory }).ok);
 });
 
 test('Solo admission and Duo session phases are enforced by the store', () => {

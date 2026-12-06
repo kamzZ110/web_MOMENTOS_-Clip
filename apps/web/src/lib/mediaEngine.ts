@@ -584,25 +584,30 @@ export function drawFlipbookRecordingOverlay(
       ctx.restore();
     }
   } else if (overlayId !== 'comic-pop' && overlayId !== 'film-grain') {
-    const count = overlayId === 'floating-hearts' ? 10 : 24;
+    const count = overlayId === 'floating-hearts' ? 13 : 24;
     for (let i = 0; i < count; i++) {
-      const travel = (phase + i * .618034) % 1;
-      const sway = Math.sin(travel * tau + i);
-      const side = ((i * .381966) % 1) * .24;
-      const x = (i % 2 ? 1 - side : side) + sway * .025;
-      const size = Math.min(width, height) * (.012 + ((i * .41) % 1) * .025);
-      const rising = overlayId === 'floating-hearts';
+      const seed = (i * .618034) % 1;
+      const lane = (i * .381966 + .13) % 1;
+      const size = Math.min(width, height) * (.012 + seed * .025);
+      const side = i % 2 ? 1 : -1;
       ctx.save();
-      ctx.translate(x * width, (rising ? 1 - travel : travel) * height);
-      ctx.globalAlpha = Math.min(1, travel * 9, (1 - travel) * 9) * .85;
       ctx.lineCap = 'round';
       ctx.lineWidth = Math.max(.8, size * .14);
       if (overlayId === 'rain-on-glass') {
+        const travel = (phase * (1.1 + lane * .65) + seed) % 1;
+        ctx.translate((lane * 1.08 - travel * .08) * width, (travel * 1.12 - .06) * height);
+        ctx.globalAlpha = .32 + seed * .45;
+        ctx.rotate(.13);
         ctx.strokeStyle = '#d6e8f4'; ctx.fillStyle = '#e1f2ff99';
         ctx.beginPath(); ctx.moveTo(0, -size * 2); ctx.lineTo(-size * .25, 0); ctx.stroke();
         ctx.beginPath(); ctx.ellipse(-size * .25, 0, size * .22, size * .35, .2, 0, tau); ctx.fill();
       } else if (overlayId === 'crystal-snow') {
-        ctx.rotate(sway + i); ctx.strokeStyle = i % 2 ? '#f5fbff' : '#a0cdec';
+        const travel = (phase * (.28 + lane * .27) + seed) % 1;
+        const drift = Math.sin(phase * tau * .7 + i) * .065;
+        ctx.translate((lane + drift) * width, (travel * 1.16 - .08) * height);
+        ctx.globalAlpha = .48 + seed * .4;
+        ctx.rotate(i + side * phase * (1 + lane));
+        ctx.strokeStyle = i % 2 ? '#f5fbff' : '#a0cdec';
         ctx.beginPath();
         for (let arm = 0; arm < 6; arm++) {
           ctx.moveTo(0, 0); ctx.lineTo(0, -size);
@@ -611,23 +616,45 @@ export function drawFlipbookRecordingOverlay(
         }
         ctx.stroke();
       } else if (overlayId === 'petal-drift') {
-        ctx.rotate(i + sway * 1.4); ctx.scale(.7 + .3 * sway, 1);
+        const travel = (phase * (.73 + lane * .37) + seed) % 1;
+        const flutter = Math.sin(travel * tau * 2 + i);
+        ctx.translate((travel * 1.18 - .09) * width, (lane * .72 + travel * .22 + flutter * .055) * height);
+        ctx.rotate(i + travel * tau + flutter * .7);
+        ctx.scale(.65 + .32 * flutter, 1);
+        ctx.globalAlpha = .78;
         ctx.fillStyle = i % 2 ? '#f4acc7' : '#ffe0e7'; ctx.beginPath();
         ctx.moveTo(0, size); ctx.bezierCurveTo(-size, 0, -size * .8, -size * 1.4, 0, -size * .68);
         ctx.bezierCurveTo(size * .9, -size * 1.4, size * .7, 0, 0, size); ctx.fill();
       } else if (overlayId === 'disco-sparkles') {
-        ctx.scale(.65 + .35 * sway, .65 + .35 * sway);
+        const pulse = Math.pow(Math.max(0, Math.sin(tau * (phase * 3 + seed))), 2);
+        ctx.translate((.08 + lane * .84) * width, (.09 + seed * .82) * height);
+        ctx.globalAlpha = .12 + pulse * .83;
+        ctx.rotate(phase * tau * .5 + i);
+        ctx.scale(.4 + .85 * pulse, .4 + .85 * pulse);
         ctx.fillStyle = i % 2 ? '#ffeaa8' : '#ffd2ec'; ctx.beginPath();
         ctx.moveTo(0,-size); ctx.quadraticCurveTo(0,0,size,0); ctx.quadraticCurveTo(0,0,0,size);
         ctx.quadraticCurveTo(0,0,-size,0); ctx.quadraticCurveTo(0,0,0,-size); ctx.fill();
-      } else if (rising) {
+      } else if (overlayId === 'floating-hearts') {
+        const travel = (phase * (.58 + lane * .2) + seed) % 1;
+        const wobble = Math.sin(travel * tau + i);
+        const x = .5 + side * (.18 + lane * .19 + travel * .11) + wobble * .045;
+        ctx.translate(x * width, (1.08 - travel * 1.18) * height);
+        ctx.globalAlpha = Math.min(1, travel * 6, (1 - travel) * 6) * .85;
+        ctx.rotate(wobble * .27);
         ctx.fillStyle = i % 2 ? '#f7adca' : '#d95686';
         ctx.beginPath(); ctx.moveTo(0,size);
         ctx.bezierCurveTo(-size*1.8,-size*.3,-size*.6,-size*1.45,0,-size*.4);
         ctx.bezierCurveTo(size*.6,-size*1.45,size*1.8,-size*.3,0,size); ctx.fill();
       } else {
-        ctx.rotate(i + tau * travel); ctx.fillStyle = ['#e89cba','#ffe09c','#8ec3e2'][i % 3];
-        ctx.fillRect(-size / 2, -size / 3, size, size * (.25 + Math.abs(sway) * .45));
+        const burst = (phase * 3) % 1;
+        const progress = Math.max(0, (burst - lane * .12) / .88);
+        const spread = progress * (1.5 - progress * .5);
+        ctx.translate((.5 + side * (.14 + spread * (.08 + seed * .36))) * width,
+          (1.07 - progress * (2.15 + lane * .95) + progress * progress * 2.1) * height);
+        ctx.globalAlpha = Math.max(0, 1 - progress ** 3);
+        ctx.rotate(i + side * tau * progress);
+        ctx.fillStyle = ['#e89cba', '#ffe09c', '#8ec3e2'][i % 3];
+        ctx.fillRect(-size / 2, -size / 3, size, size * (.25 + seed * .45));
       }
       ctx.restore();
     }

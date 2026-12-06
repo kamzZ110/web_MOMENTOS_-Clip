@@ -114,3 +114,9 @@ Atas permintaan langsung pengguna:
 - Nama publik menjadi **Momentos Clip** dengan aksen warna pada kata Clip. Kamera putih di beranda memakai latar [Jakarta oleh David Kristianto](https://unsplash.com/photos/the-sun-is-setting-over-a-city-with-tall-buildings-v3UJ5GMtb60) dan [Bandung oleh Abdul Ridwan](https://unsplash.com/photos/empty-city-street-lined-with-buildings-and-decorative-streetlights-ZQDbMDnimHI).
 - Katalog mendapat lima filter warna, lima overlay animasi yang digambar di kanvas, dan lima efek gestur. High-Five Link memerlukan dua peserta. Tipografi strip mengikuti template.
 - Pengguna dapat menyusun dua efek gestur dalam satu take Flipbook. Pergantian memakai posisi frame dengan aba-aba di layar. Pada Duo, Guest mengonfirmasi kesiapan sebelum mulai. Durasi take tetap target pengujian FLIP-TEST-01.
+
+## Kontrol sesi Duo dan pilihan efek, 6 Desember 2026
+
+- Atas permintaan pengguna, kontrol Ready manual di kamera Duo dihapus. Host memulai hitung mundur Classic saat keduanya terhubung. Persetujuan Host untuk retake Guest tetap berlaku. Flipbook Duo dengan dua gestur menyinkronkan kesiapan kamera dan efek secara otomatis sebelum hitung mundur.
+- Host dan Guest dapat menyalakan mikrofon secara terpisah. Mikrofon mulai dalam keadaan mati dan audio percakapan memakai koneksi WebRTC yang sama dengan kamera.
+- Guest dapat memilih aksesori sendiri pada Classic dan Flipbook. Pilihan disinkronkan ke kedua pratinjau. Pilihan efek kamera disusun sebagai deretan yang bisa digeser, dan efek partikel memakai pola gerak berbeda per overlay.
