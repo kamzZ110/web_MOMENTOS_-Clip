@@ -120,3 +120,4 @@ Atas permintaan langsung pengguna:
 - Atas permintaan pengguna, kontrol Ready manual di kamera Duo dihapus. Host memulai hitung mundur Classic saat keduanya terhubung. Persetujuan Host untuk retake Guest tetap berlaku. Flipbook Duo dengan dua gestur menyinkronkan kesiapan kamera dan efek secara otomatis sebelum hitung mundur.
 - Host dan Guest dapat menyalakan mikrofon secara terpisah. Mikrofon mulai dalam keadaan mati dan audio percakapan memakai koneksi WebRTC yang sama dengan kamera.
 - Guest dapat memilih aksesori sendiri pada Classic dan Flipbook. Pilihan disinkronkan ke kedua pratinjau. Pilihan efek kamera disusun sebagai deretan yang bisa digeser, dan efek partikel memakai pola gerak berbeda per overlay.
+- Bunny Peace, Wink Spark, Brow Spotlight, dan Nod Snap dikeluarkan dari katalog efek gestur Flipbook atas permintaan pengguna.

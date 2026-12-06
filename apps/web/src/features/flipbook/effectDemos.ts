@@ -1,9 +1,9 @@
 import type { BoothMode } from '@momentos/shared';
 
 export type EffectDemoId =
-  | 'kiss-relay' | 'comic-boom' | 'wink-spark' | 'bunny-peace'
+  | 'kiss-relay' | 'comic-boom'
   | 'magic-wipe' | 'power-up-duo' | 'nope-shake' | 'color-trail-wave'
-  | 'smile-bloom' | 'nod-snap' | 'finger-heart' | 'brow-spotlight' | 'high-five-link';
+  | 'smile-bloom' | 'finger-heart' | 'high-five-link';
 
 export interface EffectDemo {
   id: EffectDemoId;
@@ -18,10 +18,6 @@ export interface EffectDemo {
 export const EFFECT_DEMOS: readonly EffectDemo[] = [
   { id: 'comic-boom', mode: 'solo', name: 'Comic Boom', color: '#ffcc65',
     gestures: ['Buka mulut seperti kaget'], result: 'Ledakan BOOM! muncul seperti panel komik.' },
-  { id: 'wink-spark', mode: 'solo', name: 'Wink Spark', color: '#ad9be5',
-    gestures: ['Kedipkan satu mata'], result: 'Kilau melesat dari mata dan pecah menjadi bintang kecil.' },
-  { id: 'bunny-peace', mode: 'solo', name: 'Bunny Peace', color: '#f4bacd',
-    gestures: ['Angkat tanda peace di samping kepala'], result: 'Telinga kelinci muncul dan seekor kelinci melompat lewat.' },
   { id: 'nope-shake', mode: 'solo', name: 'Nope Shake', color: '#ffab91',
     gestures: ['Gelengkan kepala ke kiri lalu ke kanan'], result: 'Tulisan NOPE! muncul dengan garis gerak seperti meme.' },
   { id: 'kiss-relay', mode: 'duo', name: 'Kiss Relay', color: '#ed91ad', sequential: true,
@@ -37,12 +33,8 @@ export const EFFECT_DEMOS: readonly EffectDemo[] = [
     result: 'Dua jejak warna bertemu dan pecah seperti kembang api.' },
   { id: 'smile-bloom', mode: 'solo', name: 'Smile Bloom', color: '#f39cb0',
     gestures: ['Senyum ke kamera'], result: 'Bunga mekar dari sisi pipi.' },
-  { id: 'nod-snap', mode: 'solo', name: 'Nod Snap', color: '#faf0d6',
-    gestures: ['Angguk sekali'], result: 'Bingkai foto instan turun ke dalam frame.' },
   { id: 'finger-heart', mode: 'solo', name: 'Finger Heart', color: '#ee6588',
     gestures: ['Silangkan ibu jari dan telunjuk dekat pipi'], result: 'Hati kecil melayang dari ujung jari.' },
-  { id: 'brow-spotlight', mode: 'solo', name: 'Brow Spotlight', color: '#fdd295',
-    gestures: ['Angkat kedua alis'], result: 'Dua sorot hangat terbuka dan bintang berkilau.' },
   { id: 'high-five-link', mode: 'duo', name: 'High-Five Link', color: '#84c0e8',
     gestures: ['Angkat telapak ke tengah', 'Angkat telapak ke tengah'], result: 'Dua cincin bertemu di antara kamera.' },
 ];

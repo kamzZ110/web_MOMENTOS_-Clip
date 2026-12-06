@@ -32,7 +32,7 @@ export function useLiveGestureEffect({
   const secondKind = plan?.second ?? (plan?.combine === 'either' ? firstKind : undefined);
   const localKind = localIsGuest ? secondKind : firstKind;
   const remoteKind = localIsGuest ? firstKind : secondKind;
-  const needsFace = (kind: typeof localKind) => !!kind && (!needsHands(kind) || kind === 'peace');
+  const needsFace = (kind: typeof localKind) => !!kind && !needsHands(kind);
   const otherPlan = prepareEffect ? gesturePlan(prepareEffect.id, duo) : null;
   const otherSecond = otherPlan?.second ?? (otherPlan?.combine === 'either' ? otherPlan.first : undefined);
   const otherLocal = localIsGuest ? otherSecond : otherPlan?.first;

@@ -75,10 +75,7 @@ function drawHand(ctx: CanvasRenderingContext2D, x: number, y: number, effect: E
   ctx.lineCap = 'round';
   ctx.lineWidth = 10;
   ctx.beginPath();
-  if (effect === 'bunny-peace') {
-    ctx.moveTo(-3, 4); ctx.lineTo(-11, -20);
-    ctx.moveTo(5, 4); ctx.lineTo(11, -20);
-  } else if (effect === 'power-up-duo') {
+  if (effect === 'power-up-duo') {
     ctx.moveTo(0, 4); ctx.lineTo(4, -18);
   } else {
     for (let index = 0; index < 4; index += 1) {
@@ -103,10 +100,10 @@ function drawPerson(ctx: CanvasRenderingContext2D, x: number, isRight: boolean, 
   ellipse(ctx, 0, 7, 46, 50, skin);
   ellipse(ctx, -18, -36, 31, 14, isRight ? '#30202c' : '#342735');
   ellipse(ctx, 18, -2, 3.8, 5.5, INK);
-  ellipse(ctx, -18, -2, active && id === 'wink-spark' ? 8 : 3.8, active && id === 'wink-spark' ? 2 : 5.5, INK);
+  ellipse(ctx, -18, -2, 3.8, 5.5, INK);
   const mouthOpen = active && (id === 'comic-boom' || (id === 'kiss-relay' && !isRight));
   ellipse(ctx, 0, 23, mouthOpen ? 8 : 10, mouthOpen ? 10 : 3, '#532b40');
-  if (active && ['bunny-peace', 'magic-wipe', 'power-up-duo', 'color-trail-wave', 'kiss-relay'].includes(id)) {
+  if (active && ['magic-wipe', 'power-up-duo', 'color-trail-wave', 'kiss-relay'].includes(id)) {
     const xHand = direction * (id === 'kiss-relay' ? (isRight ? 85 : 37) : 72);
     const yHand = id === 'color-trail-wave' ? Math.sin(time * TAU * 2) * 34 : 25;
     if (id === 'kiss-relay' && !isRight) ellipse(ctx, xHand, yHand + 15, 15, 9, skin);
@@ -131,35 +128,10 @@ function drawAnimation(ctx: CanvasRenderingContext2D, effect: EffectDemo, progre
       }
       break;
     }
-    case 'nod-snap': {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 6;
-      const settle = Math.exp(-progress * 8) * Math.cos(progress * 15);
-      ctx.save();
-      ctx.translate(320, 182 - 70 * settle);
-      ctx.rotate(-.035 + .15 * settle);
-      ctx.strokeRect(-107, -110, 214, 219);
-      ctx.fillStyle = color;
-      ctx.fillRect(-110, 106, 220, 17);
-      ctx.restore();
-      break;
-    }
     case 'finger-heart': {
       const y = 194 - progress * 62;
       if (progress < .58) heart(ctx, 320, y, 12 + progress * 28, color);
       else burst(ctx, 320, y, (progress - .58) / .42, [color, '#ffacbd', '#ffdde4'], true);
-      break;
-    }
-    case 'brow-spotlight': {
-      for (const side of [-1, 1]) {
-        const spread = Math.sin(progress * Math.PI) * 39;
-        const x = 320 + side * 145;
-        const light = ctx.createLinearGradient(x, 325, 320, 80);
-        light.addColorStop(0, '#ffca7d77'); light.addColorStop(1, '#ffedbd00');
-        ctx.fillStyle = light;
-        ctx.beginPath(); ctx.moveTo(x, 325); ctx.lineTo(320 - spread, 65); ctx.lineTo(320 + spread, 65); ctx.fill();
-      }
-      star(ctx, 320, 95, Math.sin(progress * Math.PI) * 20, color);
       break;
     }
     case 'high-five-link': {
@@ -181,31 +153,6 @@ function drawAnimation(ctx: CanvasRenderingContext2D, effect: EffectDemo, progre
       star(ctx, x, 101, 83, color, 12);
       ellipse(ctx, x, 101, 68, 35, color);
       label(ctx, effect.id === 'comic-boom' ? 'BOOM!' : 'NOPE!', x, 102, 34);
-      break;
-    }
-    case 'wink-spark': {
-      const distance = Math.min(progress * 1.7, 1);
-      const x = 302 - distance * 132;
-      const y = 185 - distance * 98;
-      for (let index = 1; index <= 5; index += 1) {
-        star(ctx, x + index * 14, y + index * 10, 15 - index * 2, '#fff1a2');
-      }
-      star(ctx, x, y, 29, color);
-      if (distance === 1) burst(ctx, x, y, progress, [color, '#fff1a2', '#fff']);
-      break;
-    }
-    case 'bunny-peace': {
-      ellipse(ctx, 294, 100, 15, 41, '#fff5f8');
-      ellipse(ctx, 346, 100, 15, 41, '#fff5f8');
-      ellipse(ctx, 294, 99, 7, 28, color);
-      ellipse(ctx, 346, 99, 7, 28, color);
-      const x = 94 + progress * 447;
-      const y = 290 - Math.abs(Math.sin(progress * Math.PI * 3)) * 65;
-      ellipse(ctx, x - 12, y - 21, 6, 16, '#fff5f8');
-      ellipse(ctx, x + 12, y - 21, 6, 16, '#fff5f8');
-      ellipse(ctx, x, y, 22, 20, '#fff5f8');
-      ellipse(ctx, x - 7, y - 1, 2.5, 3, INK);
-      ellipse(ctx, x + 7, y - 1, 2.5, 3, INK);
       break;
     }
     case 'kiss-relay': {
