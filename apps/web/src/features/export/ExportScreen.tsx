@@ -4,6 +4,7 @@ import type {
   CapturedFrame,
   ExportFormat,
   ExportStatus,
+  HandFrameSessionData,
   PhotoFilterId,
   PlacedSticker,
   ScreenId,
@@ -13,6 +14,7 @@ import type {
 import { InstantCameraRig } from '../../components/InstantCameraRig';
 import {
   renderClassicCompositeDataUrl,
+  renderHandFrameCompositeDataUrl,
   triggerFileDownload,
 } from '../../lib/mediaEngine';
 
@@ -27,6 +29,7 @@ interface ExportScreenProps {
   caption: string;
   stickers: StickerItem[];
   placedStickers?: PlacedSticker[];
+  handFrameSession?: HandFrameSessionData | null;
   onNavigate: (screen: ScreenId) => void;
 }
 
@@ -41,6 +44,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
   caption,
   stickers,
   placedStickers = [],
+  handFrameSession,
   onNavigate,
 }) => {
   const [format, setFormat] = useState<ExportFormat>('png');
@@ -50,19 +54,37 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
   const visibleFrames = frames.slice(0, takeCount);
   const activeStickers = stickers.filter((s) => s.active);
 
+  const exportFilename = handFrameSession
+    ? `momentos-handframe-${handFrameSession.editorLayout}.${format}`
+    : `momentos-${mode}-${layout}.${format}`;
+
   useEffect(() => {
     let active = true;
-    renderClassicCompositeDataUrl({
-      mode,
-      frames: visibleFrames,
-      layout,
-      stripTint,
-      selectedFilter,
-      caption,
-      stickers,
-      placedStickers,
-      format,
-    })
+    const renderTask = handFrameSession
+      ? renderHandFrameCompositeDataUrl({
+          session: handFrameSession,
+          frames: visibleFrames,
+          layout,
+          stripTint,
+          selectedFilter,
+          caption,
+          stickers,
+          placedStickers,
+          format,
+        })
+      : renderClassicCompositeDataUrl({
+          mode,
+          frames: visibleFrames,
+          layout,
+          stripTint,
+          selectedFilter,
+          caption,
+          stickers,
+          placedStickers,
+          format,
+        });
+
+    renderTask
       .then((url) => {
         if (active) setPreviewDataUrl(url);
       })
@@ -73,24 +95,36 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
     return () => {
       active = false;
     };
-  }, [mode, takeCount, frames, layout, selectedFilter, stripTint, caption, stickers, placedStickers, format]);
+  }, [mode, takeCount, frames, layout, selectedFilter, stripTint, caption, stickers, placedStickers, format, handFrameSession]);
 
   const handleRealDownload = async () => {
     setStatus('rendering');
     try {
-      const url = await renderClassicCompositeDataUrl({
-        mode,
-        frames: visibleFrames,
-        layout,
-        stripTint,
-        selectedFilter,
-        caption,
-        stickers,
-        placedStickers,
-        format,
-      });
+      const url = handFrameSession
+        ? await renderHandFrameCompositeDataUrl({
+            session: handFrameSession,
+            frames: visibleFrames,
+            layout,
+            stripTint,
+            selectedFilter,
+            caption,
+            stickers,
+            placedStickers,
+            format,
+          })
+        : await renderClassicCompositeDataUrl({
+            mode,
+            frames: visibleFrames,
+            layout,
+            stripTint,
+            selectedFilter,
+            caption,
+            stickers,
+            placedStickers,
+            format,
+          });
       setPreviewDataUrl(url);
-      triggerFileDownload(url, `momentos-${mode}-${layout}.${format}`);
+      triggerFileDownload(url, exportFilename);
       setStatus('success');
     } catch {
       setStatus('error');
@@ -154,6 +188,34 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
                 Stiker terpasang: {activeStickers.map((s) => s.emoji).join(' ')}
               </div>
             )}
+
+            {handFrameSession && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                {handFrameSession.mainImageDataUrl && (
+                  <a
+                    className="btn btn-lift"
+                    style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
+                    href={handFrameSession.mainImageDataUrl}
+                    download="Momentos-Foto-Utama.png"
+                  >
+                    Unduh Foto Utama
+                  </a>
+                )}
+                {handFrameSession.slots.map((slot, idx) =>
+                  (slot.styledCropDataUrl || slot.rawCropDataUrl) ? (
+                    <a
+                      key={slot.id}
+                      className="btn btn-lift"
+                      style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
+                      href={slot.styledCropDataUrl ?? slot.rawCropDataUrl}
+                      download={`Momentos-Frame-${idx + 1}.png`}
+                    >
+                      Unduh Frame #{idx + 1}
+                    </a>
+                  ) : null
+                )}
+              </div>
+            )}
           </div>
 
           {/* Panel Unduh Bersih */}
@@ -213,7 +275,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
                   fontWeight: 700,
                 }}
               >
-                ✅ File <code>momentos-{mode}-{layout}.{format}</code> siap. Unduhan sudah dimulai.
+                ✅ File <code>{exportFilename}</code> siap. Unduhan sudah dimulai.
               </div>
             )}
 
@@ -251,7 +313,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
                 style={{ flex: 1 }}
                 onClick={() => onNavigate('editor')}
               >
-                ← Kembali ke Editor
+                Kembali ke Editor
               </button>
               <button
                 type="button"

@@ -13,6 +13,7 @@
     "start:server": "npm --workspace @momentos/server run start",
     "build": "npm --workspace @momentos/web run build",
     "preview": "npm --workspace @momentos/web run preview",
-    "typecheck": "npm --workspace @momentos/web run typecheck && npm --workspace @momentos/server run typecheck"
+    "typecheck": "npm --workspace @momentos/web run typecheck && npm --workspace @momentos/server run typecheck",
+    "test": "node --test apps/server/test/room-security.test.mjs"
   }
 }

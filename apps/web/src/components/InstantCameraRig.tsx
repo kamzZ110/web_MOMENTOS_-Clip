@@ -1,9 +1,10 @@
+import { JavaRouteMap } from './JavaRouteMap';
 import React, { useEffect, useRef, useState } from 'react';
 import type { BoothMode } from '@momentos/shared';
 import camNightFlashUrl from '@assets/cam1.png';
 import camDayWhiteUrl from '@assets/cam2.png';
 import camClassicLandUrl from '@assets/cam3.png';
-import duoStripPhotoUrl from '@assets/Gemini_Generated_Image_1w8io41w8io41w8i.jpg';
+import duoStripPhotoUrl from '@assets/sample-duo-strip.jpg';
 
 export type CameraVariant = 'white' | 'retro' | 'classic';
 
@@ -80,45 +81,8 @@ export const InstantCameraRig: React.FC<InstantCameraRigProps> = ({
 
   return (
     <div className="instant-camera-stage">
-      {showConnectionWings && effectiveVariant === 'white' && <div className="city-backdrop" aria-hidden="true"><i /><i /></div>}
+      {showConnectionWings && <JavaRouteMap />}
       {flashOn && <div className="camera-flash-burst" aria-hidden="true" />}
-
-      {/* Sayap Kiri: Koneksi Jarak Jauh ala LensBooth */}
-      {showConnectionWings && (
-        <div className="camera-wing camera-wing-left" aria-hidden="true">
-          <div className="camera-wing-node">
-            <span className="wing-pin" title="Lokasi Host">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                <path
-                  d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 1 1 13 0c0 5.4-6.5 11-6.5 11Z"
-                  stroke="#C93B6B"
-                  strokeWidth="2"
-                />
-                <circle cx="12" cy="10" r="2.3" fill="#C93B6B" />
-              </svg>
-            </span>
-            <div className="wing-avatar wing-avatar-host">H</div>
-            <div className="wing-label">
-              <strong>Jakarta</strong>
-              <span>Host · Terhubung</span>
-            </div>
-          </div>
-          <svg
-            className="camera-wing-svg"
-            viewBox="0 0 110 28"
-            fill="none"
-            preserveAspectRatio="none"
-          >
-            <path
-              d="M4 14 Q 55 4 106 14"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeDasharray="5 5"
-            />
-            <circle cx="104" cy="14" r="3" fill="#7A9E7E" />
-          </svg>
-        </div>
-      )}
 
       {/* Kolom Kamera Tengah + Strip Eject */}
       <div className="instant-camera-rig">
@@ -275,42 +239,6 @@ export const InstantCameraRig: React.FC<InstantCameraRigProps> = ({
         </span>
       </div>
 
-      {/* Sayap Kanan: Koneksi Jarak Jauh ala LensBooth */}
-      {showConnectionWings && (
-        <div className="camera-wing camera-wing-right" aria-hidden="true">
-          <svg
-            className="camera-wing-svg"
-            viewBox="0 0 110 28"
-            fill="none"
-            preserveAspectRatio="none"
-          >
-            <circle cx="6" cy="14" r="3" fill="#7AB3EF" />
-            <path
-              d="M4 14 Q 55 24 106 14"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeDasharray="5 5"
-            />
-          </svg>
-          <div className="camera-wing-node">
-            <span className="wing-pin" title="Lokasi Guest">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                <path
-                  d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 1 1 13 0c0 5.4-6.5 11-6.5 11Z"
-                  stroke="#C93B6B"
-                  strokeWidth="2"
-                />
-                <circle cx="12" cy="10" r="2.3" fill="#C93B6B" />
-              </svg>
-            </span>
-            <div className="wing-avatar wing-avatar-guest">G</div>
-            <div className="wing-label">
-              <strong>Bandung</strong>
-              <span>Guest · Sinkron</span>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

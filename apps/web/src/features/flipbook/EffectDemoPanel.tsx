@@ -39,7 +39,7 @@ export function EffectDemoPicker({ selected, onSelect }: EffectDemoPickerProps) 
   );
 }
 
-function GestureEffectThumbnail({ effect }: { effect: EffectDemo }) {
+function GestureEffectThumbnail({ effect, animate }: { effect: EffectDemo; animate: boolean }) {
   const thumbnail = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -47,8 +47,24 @@ function GestureEffectThumbnail({ effect }: { effect: EffectDemo }) {
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
     ctx.setTransform(canvas.width / DEMO_WIDTH, 0, 0, canvas.height / DEMO_HEIGHT, 0, 0);
-    drawEffectDemo(ctx, effect, [true, effect.mode === 'duo'], 0.46);
-  }, [effect]);
+    const triggered = [true, effect.mode === 'duo'] as const;
+    if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      drawEffectDemo(ctx, effect, triggered, .46);
+      return;
+    }
+
+    const start = performance.now();
+    let frame = 0;
+    function draw(now: number) {
+      if (!ctx) return;
+      const progress = Math.min(1, (now - start) / DEMO_ANIMATION_MS);
+      drawEffectDemo(ctx, effect, triggered, progress);
+      if (progress < 1) frame = requestAnimationFrame(draw);
+      else drawEffectDemo(ctx, effect, triggered, .46);
+    }
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, [animate, effect]);
 
   return <canvas ref={thumbnail} width={256} height={144} aria-hidden="true" />;
 }
@@ -63,6 +79,7 @@ interface GestureEffectRailProps {
 
 export function GestureEffectRail({ label, emptyLabel, effects, selectedId, onSelect }: GestureEffectRailProps) {
   const labelId = useId();
+  const [previewId, setPreviewId] = useState<EffectDemoId | null>(null);
 
   return (
     <div className="gesture-effect-picker">
@@ -75,8 +92,10 @@ export function GestureEffectRail({ label, emptyLabel, effects, selectedId, onSe
         </button>
         {effects.map(effect => (
           <button type="button" key={effect.id} className="gesture-effect-choice"
-            aria-pressed={selectedId === effect.id} title={effect.result} onClick={() => onSelect(effect.id)}>
-            <GestureEffectThumbnail effect={effect} />
+            aria-pressed={selectedId === effect.id} title={effect.result} onClick={() => onSelect(effect.id)}
+            onMouseEnter={() => setPreviewId(effect.id)} onMouseLeave={() => setPreviewId(null)}
+            onFocus={() => setPreviewId(effect.id)} onBlur={() => setPreviewId(null)}>
+            <GestureEffectThumbnail effect={effect} animate={previewId === effect.id} />
             <span>{effect.name}</span>
           </button>
         ))}

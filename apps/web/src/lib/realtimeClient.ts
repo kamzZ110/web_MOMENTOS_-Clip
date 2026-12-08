@@ -648,6 +648,7 @@ class MomentosRealtimeClient {
       if (st === 'connected') {
         this.patchState({
           webrtcState: this.state.forceTurnRelay ? 'relay' : 'connected',
+          dataChannelOpen: this.dc?.readyState === 'open',
         });
       } else if (st === 'connecting') {
         this.patchState({ webrtcState: 'connecting' });

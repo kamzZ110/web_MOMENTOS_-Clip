@@ -1,3 +1,4 @@
+import { ClassicProgress } from '../../components/StudioProgress';
 import React, { useEffect, useState } from 'react';
 import {
   FLIPBOOK_CAPTURE_FRAME_COUNT,
@@ -20,12 +21,10 @@ interface RoomScreenProps {
   onNavigate: (screen: ScreenId) => void;
 }
 
-const STUDIO_STEPS: Array<{ id: ScreenId; num: string; label: string }> = [
-  { id: 'room', num: '01', label: 'Pilih Mode' },
-  { id: 'frame-select', num: '02', label: 'Pilih Frame' },
-  { id: 'camera', num: '03', label: 'Kamera' },
-  { id: 'editor', num: '04', label: 'Hasil & Edit' },
-];
+
+const ENABLE_HANDFRAME =
+  (import.meta as ImportMeta & { env: Record<string, string | undefined> }).env
+    .VITE_ENABLE_HANDFRAME === 'true';
 
 export const RoomScreen: React.FC<RoomScreenProps> = ({
   mode,
@@ -35,11 +34,14 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
 }) => {
   const [guestInputCode, setGuestInputCode] = useState('');
 
-  const [pending, setPending] = useState<'host' | 'guest' | null>(null);
+  const [pending, setPending] = useState<'host' | 'guest' | 'recover' | null>(null);
   useEffect(() => {
     if (!pending) return;
     if (realtimeState.lastError) setPending(null);
-    else if (realtimeState.role === pending && realtimeState.snapshot) onNavigate(pending === 'host' ? 'frame-select' : 'camera');
+    else if (realtimeState.snapshot && (pending === 'recover' || realtimeState.role === pending)) {
+      setPending(null);
+      onNavigate(pending === 'host' ? 'frame-select' : 'camera');
+    }
   }, [pending, realtimeState.role, realtimeState.snapshot, realtimeState.lastError]);
   const liveSnapshot = realtimeState.snapshot;
   const savedSession = realtimeClient.getSavedSession();
@@ -77,39 +79,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
   return (
     <div className="page-stack" style={{ maxWidth: 1020, margin: '0 auto' }}>
       <section>
-        {/* Clean 4-Step Progress Bar */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'center',
-            gap: 8,
-            flexWrap: 'wrap',
-            marginBottom: 24,
-          }}
-        >
-          {STUDIO_STEPS.map((st, idx) => (
-            <React.Fragment key={st.id}>
-              <button
-                type="button"
-                className={`btn ${st.id === 'room' ? 'active-pill' : ''}`}
-                style={{
-                  minHeight: 32,
-                  padding: '4px 12px',
-                  fontSize: '0.76rem',
-                  fontWeight: 700,
-                }}
-                onClick={() => onNavigate(st.id)}
-              >
-                {st.num}. {st.label}
-              </button>
-              {idx < STUDIO_STEPS.length - 1 && (
-                <span style={{ alignSelf: 'center', opacity: 0.35, fontWeight: 700 }}>
-                  —
-                </span>
-              )}
-            </React.Fragment>
-          ))}
-        </div>
+        <ClassicProgress current="room" onSelect={onNavigate} />
 
         <div className="page-intro" style={{ marginBottom: 28 }}>
           <span className="eyebrow-text">Langkah 01 · Pilih Booth</span>
@@ -150,8 +120,8 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
               style={{ minHeight: 36, padding: '6px 14px', fontSize: '0.8rem' }}
               onClick={() => {
                 onChangeMode('duo');
+                setPending('recover');
                 realtimeClient.rejoinSavedSession();
-                onNavigate('camera');
               }}
             >
               Pulihkan Sesi
@@ -335,6 +305,14 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
           </div>
         </div>
 
+        {ENABLE_HANDFRAME && (
+          <div className="handframe-entry">
+            <div className="finder-emblem" aria-hidden="true"><i /></div>
+            <div><small>LAB SOLO · PREMIUM</small><h3>Frame Tangan</h3><p>Bentuk bingkai dengan jari dan ambil dua foto dalam satu komposisi.</p></div>
+            <button className="btn btn-lift" onClick={() => { onChangeMode('solo'); onNavigate('hand-frame'); }}>Coba prototipe</button>
+          </div>
+        )}
+
         {/* Single Sleek "Punya Kode Room?" Join Bar (Adaptive card-tone-neutral for Night Mode!) */}
         <div
           className="clean-card card-tone-neutral"
@@ -407,7 +385,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
           </div>
         </div>
 
-        {pending && <p role="status">{pending === 'host' ? 'Membuat room sebagai Host…' : 'Mencari room untuk Guest…'}</p>}
+        {pending && <p role="status">{pending === 'host' ? 'Membuat room sebagai Host…' : pending === 'recover' ? 'Memulihkan sesi…' : 'Mencari room untuk Guest…'}</p>}
         {/* Subtle Realtime Transport Footer */}
         <div
           style={{

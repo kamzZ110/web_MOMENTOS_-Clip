@@ -214,18 +214,43 @@
 }
 
 .duo-voice-controls {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 25;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: center;
+  align-items: flex-start;
+  flex-direction: column-reverse;
+  gap: 6px;
+  max-width: calc(100% - 24px);
 }
 
-.duo-voice-controls .btn { min-height: 44px; }
-.duo-voice-controls .btn[aria-pressed='true'] {
-  background: var(--semantic-color-action-primary, #c93b6b);
-  color: #fff;
+.duo-mic-button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(255, 255, 255, .8);
+  border-radius: 50%;
+  background: rgba(24, 24, 27, .83);
+  color: white;
+  cursor: pointer;
 }
+
+.duo-mic-button[aria-pressed='true'] { background: #a52c56; }
+.duo-mic-button:disabled { cursor: wait; opacity: .75; }
+.duo-mic-button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.duo-voice-controls .btn { min-height: 44px; }
+.duo-voice-controls [role='alert'] {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #18181b;
+  color: white;
+}
+
+.flipbook-mic-position { position: absolute; inset: 0 50% 0 0; pointer-events: none; z-index: 25; }
+.flipbook-mic-position[data-guest='true'] { inset-inline: 50% 0; }
+.flipbook-mic-position .duo-voice-controls { pointer-events: auto; bottom: 52px; }
 
 .flipbook-camera-choice {
   display: grid;

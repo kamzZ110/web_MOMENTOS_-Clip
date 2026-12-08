@@ -1,3 +1,4 @@
+import { ClassicProgress } from '../../components/StudioProgress';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   PHOTO_FILTER_PRESETS,
@@ -43,6 +44,7 @@ interface CameraScreenProps {
   layout?: TemplateLayoutId;
   onChangeLayout?: (layout: TemplateLayoutId) => void;
   frames: CapturedFrame[];
+  canOpenResults: boolean;
   initialPose?: number;
   onCaptureFrame: (
     frameIndex: number,
@@ -60,6 +62,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   selectedFilter,
   onChangeFilter,
   frames,
+  canOpenResults,
   initialPose = 0,
   onCaptureFrame,
   realtimeState,
@@ -221,6 +224,8 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   }, [showCameraEffects, canTrack, mode, isDuo, activeRole, currentShot, localAccessory, remoteAccessory,
     localTracking.face, remoteTracking.face, mirror, remoteStream, syncedRemotePhoto]);
 
+  const [captureError, setCaptureError] = useState<string | null>(null);
+
   const performSnapAtIndex = (slotIdx: number) => {
     const targetFrame = frames[slotIdx];
     const width = isDuo ? CLASSIC_FRAME_WIDTH / 2 : CLASSIC_FRAME_WIDTH;
@@ -246,12 +251,15 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
       );
     }
 
-    if (dataUrl) {
-      setFlashActive(true);
-      onCaptureFrame(slotIdx, dataUrl, activeRole);
-
-      window.setTimeout(() => setFlashActive(false), 240);
+    if (!dataUrl) {
+      setCaptureError('Pose belum berhasil diambil. Cek kamera lalu coba lagi.');
+      return false;
     }
+    setCaptureError(null);
+    setFlashActive(true);
+    onCaptureFrame(slotIdx, dataUrl, activeRole);
+    window.setTimeout(() => setFlashActive(false), 240);
+    return true;
   };
 
   useEffect(() => {
@@ -331,7 +339,10 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
       after(() => setCountdown(1), stepWaitMs * 2);
       after(() => {
         setCountdown(null);
-        performSnapAtIndex(idx);
+        if (!performSnapAtIndex(idx)) {
+          setIsAutoBursting(false);
+          return;
+        }
         idx += 1;
         if (idx < takeCount) {
           after(runStep, 520);
@@ -363,44 +374,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   return (
     <div className="page-stack" style={{ maxWidth: 1440, margin: '0 auto' }}>
       <section>
-        {/* Clean 4-Step Progress Bar */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'center',
-            gap: 8,
-            flexWrap: 'wrap',
-            marginBottom: 20,
-          }}
-        >
-          {[
-            { id: 'room' as ScreenId, label: '01. Pilih Mode' },
-            { id: 'frame-select' as ScreenId, label: '02. Pilih Frame' },
-            { id: 'camera' as ScreenId, label: '03. Kamera' },
-            { id: 'editor' as ScreenId, label: '04. Hasil & Edit' },
-          ].map((st, idx) => (
-            <React.Fragment key={st.id}>
-              <button
-                type="button"
-                className={`btn ${st.id === 'camera' ? 'active-pill' : ''}`}
-                style={{
-                  minHeight: 32,
-                  padding: '4px 12px',
-                  fontSize: '0.76rem',
-                  fontWeight: 700,
-                }}
-                onClick={() => onNavigate(st.id)}
-              >
-                {st.label}
-              </button>
-              {idx < 3 && (
-                <span style={{ alignSelf: 'center', opacity: 0.35, fontWeight: 700 }}>
-                  —
-                </span>
-              )}
-            </React.Fragment>
-          ))}
-        </div>
+        <ClassicProgress current="camera" onSelect={onNavigate} disabled={busy} canOpenResults={canOpenResults} />
 
         {/* Minimal Header Bar above Viewfinder (No Webcam/Simulasi toggle!) */}
         <div
@@ -419,7 +393,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
             style={{ minHeight: 36, padding: '6px 14px', fontSize: '0.8rem' }}
             onClick={() => onNavigate('room')}
           >
-            ← Ganti Mode
+            Ganti Mode
           </button>
 
           <div
@@ -627,6 +601,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                       </div>
                     </div>
                   )}
+                  {roomCode && <DuoVoiceControls key={roomCode} remoteAudio={realtimeState?.remoteAudioStream ?? null} />}
                 </div>
 
                 {/* Partner Split Feed in Duo Mode */}
@@ -925,6 +900,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                 ))}
               </div>
               {myPhoto && !busy && <figure className="pose-review"><img src={myPhoto} alt={'Hasil pose ' + (currentShot + 1)} /><figcaption>Hasil pose {currentShot + 1}</figcaption></figure>}
+              {captureError && <p role="alert">{captureError}</p>}
               <div className="classic-camera-actions">
                 <button
                   type="button"
@@ -1061,7 +1037,6 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
               >
                 🛡️ TURN: {realtimeState?.forceTurnRelay ? 'ON' : 'OFF'}
               </button>}
-              {roomCode && <DuoVoiceControls key={roomCode} remoteAudio={realtimeState?.remoteAudioStream ?? null} />}
             </div>
           </div>
         )}

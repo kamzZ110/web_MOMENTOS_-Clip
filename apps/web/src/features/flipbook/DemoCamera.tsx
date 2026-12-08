@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { startCameraStream, stopCameraStream } from '../../lib/mediaEngine';
 import { DEMO_HEIGHT, DEMO_WIDTH } from './drawEffectDemo';
 
-export function useDemoCamera() {
+export function useDemoCamera(width = DEMO_WIDTH, height = DEMO_HEIGHT) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
@@ -14,7 +14,7 @@ export function useDemoCamera() {
     setReady(false);
     setError('');
 
-    void startCameraStream(undefined, { width: DEMO_WIDTH, height: DEMO_HEIGHT }).then(result => {
+    void startCameraStream(undefined, { width, height }).then(result => {
       if (!active) {
         stopCameraStream(result);
         return;
@@ -34,7 +34,7 @@ export function useDemoCamera() {
       active = false;
       stopCameraStream(stream);
     };
-  }, [attempt]);
+  }, [attempt, width, height]);
 
   return { videoRef, ready, error, setReady, retry: () => setAttempt(value => value + 1), attempt };
 }

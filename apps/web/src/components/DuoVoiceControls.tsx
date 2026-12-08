@@ -77,12 +77,19 @@ export function DuoVoiceControls({ remoteAudio }: { remoteAudio: MediaStream | n
     }
   }
 
+  const micLabel = requesting ? 'Meminta izin mikrofon' : micOn ? 'Matikan mikrofon' : 'Nyalakan mikrofon';
+
   return (
     <div className="duo-voice-controls">
       <audio ref={audioRef} autoPlay />
-      <button type="button" className="btn btn-lift" aria-pressed={micOn} disabled={requesting}
-        onClick={() => void toggleMic()}>
-        {requesting ? 'Meminta izin mikrofon…' : micOn ? 'Matikan mikrofon' : 'Nyalakan mikrofon'}
+      <button type="button" className="duo-mic-button" aria-label={micLabel} title={micLabel}
+        aria-pressed={micOn} disabled={requesting} onClick={() => void toggleMic()}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="9" y="2.5" width="6" height="12" rx="3" />
+          <path d="M5 10.5v1a7 7 0 0 0 14 0v-1M12 18.5v3" />
+          {!micOn && <path d="M3 3l18 18" />}
+        </svg>
       </button>
       {remoteAudio && playbackBlocked && (
         <button type="button" className="btn btn-lift" onClick={() => {

@@ -68,14 +68,21 @@ export function drawCameraAccessory(
     drawAtAnchor(ctx, face.upperTemples[1], tilt, faceWidth / 110, () => drawCatEar(ctx, 1));
     return;
   }
-  const anchor = id === 'clown-nose' ? face.nose : id === 'star-glasses' ? eyeCenter : face.forehead;
-  const scale = id === 'star-glasses' ? eyeDistance / 54 : faceWidth / 110;
+  const glasses = id === 'star-glasses' || id === 'clear-glasses' || id === 'oval-sunglasses';
+  const anchor = glasses ? eyeCenter : id === 'clown-nose' ? face.nose
+    : id === 'hair-bow' ? face.upperTemples[1] : face.forehead;
 
-  drawAtAnchor(ctx, anchor, tilt, scale, () => {
+  drawAtAnchor(ctx, anchor, tilt, glasses ? eyeDistance / 54 : faceWidth / 110, () => {
     switch (id) {
       case 'santa-hat': drawSantaHat(ctx, timeMs); break;
       case 'star-glasses': drawStarGlasses(ctx); break;
       case 'clown-nose': drawClownNose(ctx); break;
+      case 'clear-glasses': drawGlasses(ctx, false); break;
+      case 'oval-sunglasses': drawGlasses(ctx, true); break;
+      case 'knit-beanie': drawBeanie(ctx); break;
+      case 'hair-bow': drawHairBow(ctx); break;
+      case 'floating-love': drawAboveHead(ctx, timeMs, true); break;
+      case 'star-sparkle': drawAboveHead(ctx, timeMs, false); break;
     }
   });
 }
@@ -207,5 +214,147 @@ function drawClownNose(ctx: CanvasRenderingContext2D) {
   ctx.beginPath();
   ctx.ellipse(0, 0, 13, 11, 0, 0, Math.PI * 2);
   ctx.fillStyle = gradient;
+  ctx.fill();
+}
+
+function drawGlasses(ctx: CanvasRenderingContext2D, dark: boolean) {
+  ctx.strokeStyle = dark ? '#2a2021' : '#f4e3df';
+  ctx.lineWidth = dark ? 4 : 4.8;
+  ctx.beginPath();
+  ctx.moveTo(-10, -1);
+  ctx.quadraticCurveTo(0, -8, 10, -1);
+  ctx.moveTo(-44, -2); ctx.lineTo(-54, -7);
+  ctx.moveTo(44, -2); ctx.lineTo(54, -7);
+  ctx.stroke();
+  for (const x of [-27, 27]) {
+    ctx.beginPath();
+    if (dark) ctx.ellipse(x, 0, 20, 12, 0, 0, Math.PI * 2);
+    else ctx.roundRect(x - 19, -13, 38, 26, 7);
+    const lens = ctx.createLinearGradient(x, -13, x + 8, 13);
+    lens.addColorStop(0, dark ? '#4c393b' : '#fff4f035');
+    lens.addColorStop(1, dark ? '#201c24' : '#e9cbd11c');
+    ctx.fillStyle = lens;
+    ctx.fill();
+    if (!dark) {
+      ctx.strokeStyle = '#8f7377';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.strokeStyle = '#f4e3df';
+      ctx.lineWidth = 3.2;
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x - 11, -6);
+    ctx.quadraticCurveTo(x - 6, -9, x - 1, -8);
+    ctx.strokeStyle = dark ? '#e5d0cf75' : '#ffffffd0';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.strokeStyle = '#2a2021';
+    ctx.lineWidth = 4;
+  }
+}
+
+function drawBeanie(ctx: CanvasRenderingContext2D) {
+  const cloth = ctx.createLinearGradient(-48, -55, 50, 18);
+  cloth.addColorStop(0, '#38536e');
+  cloth.addColorStop(1, '#1a2a42');
+  ctx.beginPath();
+  ctx.moveTo(-57, 6);
+  ctx.bezierCurveTo(-57, -36, -39, -68, -5, -68);
+  ctx.bezierCurveTo(37, -67, 56, -32, 59, 6);
+  ctx.closePath();
+  ctx.fillStyle = cloth;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#172437';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.roundRect(-59, -6, 120, 21, 8);
+  ctx.fillStyle = '#304963';
+  ctx.fill();
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  for (let x = -51; x <= 53; x += 5) {
+    ctx.beginPath();
+    ctx.moveTo(x, -3);
+    ctx.lineTo(x + 1, 12);
+    ctx.stroke();
+  }
+}
+
+function drawHairBow(ctx: CanvasRenderingContext2D) {
+  ctx.rotate(.26);
+  ctx.translate(4, -15);
+  ctx.fillStyle = '#de789f';
+  ctx.strokeStyle = '#9b4267';
+  ctx.lineWidth = 1.8;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(side * 23, -26, side * 29, -12, side * 21, 12);
+    ctx.quadraticCurveTo(side * 14, 16, 0, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(side * 20, 22);
+    ctx.lineTo(side * 9, 20);
+    ctx.lineTo(side * 7, 25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  drawGem(ctx, 0, 1, 5, '#ad4d77', '#f5a8c8');
+}
+
+const ABOVE_HEAD_LANES = [-51, -29, -10, 15, 35, 55, 0, -42, 46];
+const HEART_COLORS = ['#ed5994', '#f783ae', '#f36285', '#d954a5'];
+
+function drawAboveHead(ctx: CanvasRenderingContext2D, timeMs: number, hearts: boolean) {
+  const count = hearts ? 7 : ABOVE_HEAD_LANES.length;
+  for (let index = 0; index < count; index++) {
+    const duration = (hearts ? 1980 : 1320) + (index % 3) * 110;
+    const phase = (timeMs / duration + index / count) % 1;
+    const rise = hearts ? 31 : 11;
+    const bob = Math.sin(phase * Math.PI * 2 + index);
+    const baseSize = index < 6 ? 7 + (index % 3) * 2 : 4.5;
+    const size = baseSize * (.53 + .47 * Math.sin(phase * Math.PI));
+
+    ctx.save();
+    ctx.globalAlpha *= Math.min(1, phase * 7, (1 - phase) * 5);
+    ctx.translate(ABOVE_HEAD_LANES[index] + bob * 6, -24 - (index % 3) * 9 - phase * rise);
+    ctx.rotate(hearts ? bob * .32 : index * .25 + phase * .7);
+    ctx.beginPath();
+    if (hearts) {
+      ctx.moveTo(0, size);
+      ctx.bezierCurveTo(-size * 2, -size * .33, -size * .66, -size * 1.53, 0, -size * .43);
+      ctx.bezierCurveTo(size * .66, -size * 1.53, size * 2, -size * .33, 0, size);
+      const shine = ctx.createLinearGradient(-size, -size, size, size);
+      shine.addColorStop(0, '#ffd1e5');
+      shine.addColorStop(.78, HEART_COLORS[index % HEART_COLORS.length]);
+      ctx.fillStyle = shine;
+    } else {
+      ctx.moveTo(0, -size);
+      ctx.quadraticCurveTo(size * .16, -size * .16, size * .8, 0);
+      ctx.quadraticCurveTo(size * .16, size * .16, 0, size);
+      ctx.quadraticCurveTo(-size * .16, size * .16, -size * .8, 0);
+      ctx.quadraticCurveTo(-size * .16, -size * .16, 0, -size);
+      ctx.shadowColor = '#f9bd56';
+      ctx.shadowBlur = 5;
+      ctx.fillStyle = index % 3 ? '#fff5d4' : '#ffd67d';
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawGem(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, shadow: string, highlight: string) {
+  const surface = ctx.createRadialGradient(x - radius * .3, y - radius * .4, 0, x, y, radius);
+  surface.addColorStop(0, highlight);
+  surface.addColorStop(1, shadow);
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = surface;
   ctx.fill();
 }

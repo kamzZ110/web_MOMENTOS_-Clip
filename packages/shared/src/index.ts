@@ -12,6 +12,7 @@ export type ScreenId =
   | 'review'
   | 'editor'
   | 'export'
+  | 'hand-frame'
   | 'flipbook';
 
 export type SeasonPreset = 'autumn' | 'spring' | 'winter' | 'summer' | 'off';
@@ -247,7 +248,11 @@ export type FlipbookPresetId =
 
 export type FlipbookPoseMode = 'guided' | 'freestyle';
 
-export const CAMERA_ACCESSORY_IDS = ['none', 'santa-hat', 'cat-ears', 'star-glasses', 'clown-nose'] as const;
+export const CAMERA_ACCESSORY_IDS = [
+  'none', 'santa-hat', 'cat-ears', 'star-glasses', 'clown-nose',
+  'clear-glasses', 'oval-sunglasses', 'knit-beanie', 'hair-bow',
+  'floating-love', 'star-sparkle',
+] as const;
 export type CameraAccessoryId = (typeof CAMERA_ACCESSORY_IDS)[number];
 
 export function isCameraAccessoryId(value: unknown): value is CameraAccessoryId {
@@ -696,3 +701,48 @@ export type ServerToClientMessage =
 export const FLIPBOOK_CAPTURE_DURATION_MS = 5000;
 export const FLIPBOOK_CAPTURE_FPS = 20;
 export const FLIPBOOK_CAPTURE_FRAME_COUNT = FLIPBOOK_CAPTURE_DURATION_MS / 1000 * FLIPBOOK_CAPTURE_FPS;
+
+export type HandFrameFilterId =
+  | 'mono-ink'
+  | 'golden-hour'
+  | 'blue-hour'
+  | 'negative'
+  | 'pixelate'
+  | 'halftone-red'
+  | 'retro-dither';
+
+export type HandFrameChromeId =
+  | 'viewfinder'
+  | 'retro-window'
+  | 'magazine-cover'
+  | 'pixel-border';
+
+export type HandFrameEditorLayoutId =
+  | 'hand-overlay'
+  | 'hand-card'
+  | 'classic-strip';
+
+export interface HandFrameGeometry {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  angle: number;
+}
+
+export interface HandFrameSlot {
+  id: string;
+  geometry: HandFrameGeometry;
+  filterId: HandFrameFilterId;
+  chromeId: HandFrameChromeId;
+  rawCropDataUrl?: string;
+  styledCropDataUrl?: string;
+}
+
+export interface HandFrameSessionData {
+  canvasWidth: number;
+  canvasHeight: number;
+  mainImageDataUrl: string;
+  slots: HandFrameSlot[];
+  editorLayout: HandFrameEditorLayoutId;
+}

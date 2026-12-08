@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from '../src/app/App';
 import { publicPages, type PublicScreen } from '../src/app/publicPages';
-import samplePhoto from '@assets/Gemini_Generated_Image_1w8io41w8io41w8i.jpg';
+import samplePhoto from '@assets/sample-duo-strip.jpg';
 
 export { publicPages };
 export function renderPage(screen: PublicScreen | 'room', origin: string) {

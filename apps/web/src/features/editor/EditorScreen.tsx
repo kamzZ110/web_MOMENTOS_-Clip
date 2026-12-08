@@ -1,9 +1,14 @@
+import { ClassicProgress } from '../../components/StudioProgress';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   CLASSIC_TEMPLATE_PRESETS,
   PHOTO_FILTER_PRESETS,
   type BoothMode,
   type CapturedFrame,
+  type HandFrameChromeId,
+  type HandFrameEditorLayoutId,
+  type HandFrameFilterId,
+  type HandFrameSessionData,
   type PhotoFilterId,
   type PlacedSticker,
   type ScreenId,
@@ -13,14 +18,22 @@ import {
 } from '@momentos/shared';
 import {
   renderClassicCompositeDataUrl,
+  renderHandFrameCompositeDataUrl,
+  restyleHandFrameSlotUrl,
   triggerFileDownload,
 } from '../../lib/mediaEngine';
+import {
+  HAND_FRAME_CHROMES,
+  HAND_FRAME_FILTERS,
+} from '../handframe/handFrameEffects';
+import type { HandFrameRetakeTarget } from '../handframe/HandFrameStudio';
 import {
   realtimeClient,
   type RealtimeClientState,
 } from '../../lib/realtimeClient';
 
 interface EditorScreenProps {
+  lastPrintedPhotos?: React.MutableRefObject<string[]>;
   mode: BoothMode;
   takeCount: number;
   frames: CapturedFrame[];
@@ -44,6 +57,9 @@ interface EditorScreenProps {
   onRemovePlacedSticker: (instanceId: string) => void;
   onUndoByOwner: (owner: 'host' | 'guest') => void;
   realtimeState?: RealtimeClientState;
+  handFrameSession?: HandFrameSessionData | null;
+  onUpdateHandFrameSession?: (session: HandFrameSessionData) => void;
+  onRetakeHandFrame?: (target: HandFrameRetakeTarget | null) => void;
   onNavigate: (screen: ScreenId) => void;
 }
 
@@ -64,6 +80,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   mode,
   takeCount,
   frames,
+  lastPrintedPhotos,
   retakesRemaining = 3,
   onRetakeFrame,
   layout,
@@ -81,8 +98,20 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   onRemovePlacedSticker,
   onUndoByOwner,
   realtimeState,
+  handFrameSession,
+  onUpdateHandFrameSession,
+  onRetakeHandFrame,
   onNavigate,
 }) => {
+  const [photosAtEntry] = useState(() => frames.slice(0, takeCount).flatMap(frame =>
+    mode === 'duo' ? [frame.imageDataUrl || '', frame.guestImageDataUrl || ''] : [frame.imageDataUrl || '']));
+  const [printing, setPrinting] = useState(() => photosAtEntry.every(Boolean) &&
+    (photosAtEntry.length !== lastPrintedPhotos?.current.length || photosAtEntry.some((photo, i) => photo !== lastPrintedPhotos?.current[i])) &&
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    if (lastPrintedPhotos) lastPrintedPhotos.current = photosAtEntry;
+  }, [lastPrintedPhotos, photosAtEntry]);
+
   const [activeTab, setActiveTab] = useState<CustomizeTabId>('stickers');
   const [stickerTab, setStickerTab] = useState<'all' | StickerCategory>('all');
   const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
@@ -91,6 +120,70 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   const [showDateStamp, setShowDateStamp] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [selectedSlotIdx, setSelectedSlotIdx] = useState(0);
+  const [handPreviewUrl, setHandPreviewUrl] = useState('');
+
+  const isHandFrameOverlayMode = Boolean(
+    handFrameSession && handFrameSession.editorLayout !== 'classic-strip'
+  );
+
+  useEffect(() => {
+    if (!handFrameSession || handFrameSession.editorLayout === 'classic-strip') {
+      setHandPreviewUrl('');
+      return;
+    }
+    let active = true;
+    void renderHandFrameCompositeDataUrl({
+      session: handFrameSession,
+      frames: frames.slice(0, takeCount),
+      layout,
+      stripTint,
+      selectedFilter,
+      caption,
+      stickers: [],
+      placedStickers: [],
+      format: 'png',
+    })
+      .then((url) => {
+        if (active) setHandPreviewUrl(url);
+      })
+      .catch(() => {
+        // Keep previous preview on transient decode issue
+      });
+    return () => {
+      active = false;
+    };
+  }, [handFrameSession, frames, takeCount, layout, stripTint, selectedFilter, caption]);
+
+  const handleUpdateSlotStyle = async (
+    slotIdx: number,
+    patch: { filterId?: HandFrameFilterId; chromeId?: HandFrameChromeId }
+  ) => {
+    if (!handFrameSession || !onUpdateHandFrameSession) return;
+    const slot = handFrameSession.slots[slotIdx];
+    if (!slot) return;
+    const nextFilter = patch.filterId ?? slot.filterId;
+    const nextChrome = patch.chromeId ?? slot.chromeId;
+    let nextStyled = slot.styledCropDataUrl;
+    if (slot.rawCropDataUrl) {
+      nextStyled = await restyleHandFrameSlotUrl(
+        slot.rawCropDataUrl,
+        slot.geometry.w,
+        slot.geometry.h,
+        nextFilter,
+        nextChrome,
+        slotIdx
+      );
+    }
+    onUpdateHandFrameSession({
+      ...handFrameSession,
+      slots: handFrameSession.slots.map((s, i) =>
+        i === slotIdx
+          ? { ...s, filterId: nextFilter, chromeId: nextChrome, styledCropDataUrl: nextStyled }
+          : s
+      ),
+    });
+  };
 
   const stripRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<{
@@ -192,18 +285,35 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     setSavedNotice(false);
     setSelectedStickerId(null);
     try {
-      const url = await renderClassicCompositeDataUrl({
-        mode,
-        frames: visibleFrames,
-        layout,
-        stripTint,
-        selectedFilter,
-        caption,
-        stickers,
-        placedStickers,
-        format: 'png',
-      });
-      triggerFileDownload(url, `momentos-${mode}-${layout}.png`);
+      const url = handFrameSession
+        ? await renderHandFrameCompositeDataUrl({
+            session: handFrameSession,
+            frames: visibleFrames,
+            layout,
+            stripTint,
+            selectedFilter,
+            caption,
+            stickers,
+            placedStickers,
+            format: 'png',
+          })
+        : await renderClassicCompositeDataUrl({
+            mode,
+            frames: visibleFrames,
+            layout,
+            stripTint,
+            selectedFilter,
+            caption,
+            stickers,
+            placedStickers,
+            format: 'png',
+          });
+      triggerFileDownload(
+        url,
+        handFrameSession
+          ? `momentos-handframe-${handFrameSession.editorLayout}.png`
+          : `momentos-${mode}-${layout}.png`
+      );
       setSavedNotice(true);
       window.setTimeout(() => setSavedNotice(false), 3000);
     } finally {
@@ -214,44 +324,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   return (
     <div className="page-stack" style={{ maxWidth: 1080, margin: '0 auto' }}>
       <section>
-        {/* Clean 4-Step Progress Bar */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'center',
-            gap: 8,
-            flexWrap: 'wrap',
-            marginBottom: 20,
-          }}
-        >
-          {[
-            { id: 'room' as ScreenId, label: '01. Pilih Mode' },
-            { id: 'frame-select' as ScreenId, label: '02. Pilih Frame' },
-            { id: 'camera' as ScreenId, label: '03. Kamera' },
-            { id: 'editor' as ScreenId, label: '04. Hasil & Edit' },
-          ].map((st, idx) => (
-            <React.Fragment key={st.id}>
-              <button
-                type="button"
-                className={`btn ${st.id === 'editor' ? 'active-pill' : ''}`}
-                style={{
-                  minHeight: 32,
-                  padding: '4px 12px',
-                  fontSize: '0.76rem',
-                  fontWeight: 700,
-                }}
-                onClick={() => onNavigate(st.id)}
-              >
-                {st.label}
-              </button>
-              {idx < 3 && (
-                <span style={{ alignSelf: 'center', opacity: 0.35, fontWeight: 700 }}>
-                  —
-                </span>
-              )}
-            </React.Fragment>
-          ))}
-        </div>
+        <ClassicProgress current="editor" onSelect={onNavigate} />
 
         <div className="page-intro" style={{ marginBottom: 22 }}>
           <span className="eyebrow-text">Langkah 04 · Foto Siap &amp; Customize</span>
@@ -354,49 +427,64 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               gap: 16,
             }}
           >
-            {/* Printer Dispenser Slot Accent */}
-            <div style={{ width: '100%', maxWidth: 340, textAlign: 'center' }}>
-              <div
-                style={{
-                  height: 18,
-                  borderRadius: 999,
-                  background: '#27272A',
-                  border: '2px solid #18181B',
-                  boxShadow: 'inset 0 4px 6px rgba(0,0,0,0.6)',
-                  marginBottom: -10,
-                  position: 'relative',
-                  zIndex: 3,
-                }}
-              />
+            <div className="editor-printer" data-feeding={printing} style={{ maxWidth: isGridOrScrapbook ? 386 : 308 }} aria-hidden="true">
+              <div className="printer-led" /><div className="printer-mouth" />
             </div>
-
+            <div className="paper-feed" data-feeding={printing}>
             {/* Interactive Strip Canvas with Fixed Aspect Ratio Photo Slots */}
             <div
               ref={stripRef}
+              className="editor-paper"
+              onAnimationEnd={event => { if (event.target === event.currentTarget) setPrinting(false); }}
               onClick={() => setSelectedStickerId(null)}
               style={{
                 position: 'relative',
                 zIndex: 2,
-                width: isGridOrScrapbook ? 356 : 276,
+                width: isHandFrameOverlayMode
+                  ? handFrameSession?.editorLayout === 'hand-overlay'
+                    ? 440
+                    : 360
+                  : isGridOrScrapbook
+                  ? 356
+                  : 276,
+                maxWidth: '100%',
                 background: effectiveBg,
-                backgroundImage: isScrapbook
+                backgroundImage: !isHandFrameOverlayMode && isScrapbook
                   ? 'radial-gradient(#d8c8b6 1px, transparent 1px)'
                   : undefined,
-                backgroundSize: isScrapbook ? '16px 16px' : undefined,
+                backgroundSize: !isHandFrameOverlayMode && isScrapbook ? '16px 16px' : undefined,
                 color: isDarkPaper ? '#FAF3EA' : '#18181B',
-                border: isFilm35mm ? '2px solid #322E34' : '2px solid #18181B',
-                borderRadius: isTicket ? 12 : isFilm35mm ? 8 : 12,
-                padding: isFilm35mm
+                border: !isHandFrameOverlayMode && isFilm35mm ? '2px solid #322E34' : '2px solid #18181B',
+                borderRadius: !isHandFrameOverlayMode && isTicket ? 12 : !isHandFrameOverlayMode && isFilm35mm ? 8 : 12,
+                padding: isHandFrameOverlayMode
+                  ? '0'
+                  : isFilm35mm
                   ? '14px 24px 16px'
                   : isPolaroid
                   ? '14px 14px 20px'
                   : '14px 14px 18px',
+                overflow: isHandFrameOverlayMode ? 'hidden' : undefined,
                 boxShadow: '6px 6px 0px #18181B',
                 transition: 'background 0.2s ease',
                 userSelect: 'none',
                 touchAction: 'none',
               }}
             >
+              {isHandFrameOverlayMode ? (
+                handPreviewUrl ? (
+                  <img
+                    src={handPreviewUrl}
+                    alt="Pratinjau Template Frame Tangan"
+                    draggable={false}
+                    style={{ width: '100%', height: 'auto', display: 'block' }}
+                  />
+                ) : (
+                  <div style={{ padding: 48, textAlign: 'center', fontWeight: 700 }}>
+                    Menyiapkan pratinjau Frame Tangan…
+                  </div>
+                )
+              ) : (
+                <>
               {/* 35mm Film Sprocket Holes */}
               {isFilm35mm && (
                 <>
@@ -665,6 +753,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                   </div>
                 )}
               </div>
+                </>
+              )}
 
               {/* FREEFORM CANVA-STYLE PLACED STICKERS OVERLAY */}
               {placedStickers.map((ps) => {
@@ -917,6 +1007,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               })}
             </div>
 
+            </div>
+
             {/* Selected Sticker Quick Canva Bar directly beneath strip */}
             {selectedPlaced && !isPaused && (
               <div
@@ -1077,31 +1169,55 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                     color: '#18181B',
                   }}
                 >
-                  <span>Pilih pose yang ingin diulang.</span>
+                  <span>{handFrameSession ? 'Pilih bagian yang ingin diulang.' : 'Pilih pose yang ingin diulang.'}</span>
                   <button
                     type="button"
                     className="btn"
                     style={{ minHeight: 28, padding: '2px 10px', fontSize: '0.74rem' }}
-                    onClick={() => onNavigate('camera')}
+                    onClick={() => (handFrameSession ? onRetakeHandFrame?.(null) : onNavigate('camera'))}
                   >
-                    📷 Buka Kamera Ulang
+                    {handFrameSession ? '✋ Atur Ulang Frame Tangan' : '📷 Buka Kamera Ulang'}
                   </button>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {visibleFrames.map((fr) => (
-                    <button
-                      key={fr.id}
-                      type="button"
-                      className="btn btn-lift"
-                      style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
-                      disabled={fr.retakeCount >= 3}
-                      onClick={() => {
-                        onRetakeFrame?.(fr.id);
-                      }}
-                    >
-                      🔄 Ulang {fr.label} · {3 - fr.retakeCount} sisa
-                    </button>
-                  ))}
+                  {handFrameSession ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-lift"
+                        style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
+                        onClick={() => onRetakeHandFrame?.({ kind: 'main' })}
+                      >
+                        🔄 Ulang Foto Utama
+                      </button>
+                      {handFrameSession.slots.map((slot, idx) => (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          className="btn btn-lift"
+                          style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
+                          onClick={() => onRetakeHandFrame?.({ kind: 'slot', slotIndex: idx })}
+                        >
+                          🔄 Ulang Frame #{idx + 1}
+                        </button>
+                      ))}
+                    </>
+                  ) : (
+                    visibleFrames.map((fr) => (
+                      <button
+                        key={fr.id}
+                        type="button"
+                        className="btn btn-lift"
+                        style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
+                        disabled={fr.retakeCount >= 3}
+                        onClick={() => {
+                          onRetakeFrame?.(fr.id);
+                        }}
+                      >
+                        🔄 Ulang {fr.label} · {3 - fr.retakeCount} sisa
+                      </button>
+                    ))
+                  )}
                 </div>
               </div>
             )}
@@ -1251,6 +1367,49 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             {/* TAB 2: PILIH FRAME PRESET */}
             {activeTab === 'frame' && (
               <div>
+                {handFrameSession && onUpdateHandFrameSession && (
+                  <div style={{ marginBottom: 16 }}>
+                    <div
+                      style={{
+                        fontSize: '0.82rem',
+                        fontWeight: 800,
+                        color: '#18181B',
+                        marginBottom: 8,
+                      }}
+                    >
+                      TEMPLATE KHUSUS FRAME TANGAN
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {(
+                        [
+                          { id: 'hand-overlay', label: '✋ Kolase Gestur (Overlay)' },
+                          { id: 'hand-card', label: '🪪 Kartu Berbingkai' },
+                          { id: 'classic-strip', label: '🎞️ Strip Classic' },
+                        ] as Array<{ id: HandFrameEditorLayoutId; label: string }>
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`btn btn-lift ${
+                            handFrameSession.editorLayout === opt.id ? 'active-pill' : ''
+                          }`}
+                          style={{ minHeight: 40, padding: '6px 12px', fontSize: '0.78rem' }}
+                          onClick={() =>
+                            onUpdateHandFrameSession({
+                              ...handFrameSession,
+                              editorLayout: opt.id,
+                            })
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {(!handFrameSession || handFrameSession.editorLayout === 'classic-strip') && (
+                  <>
                 <div
                   style={{
                     fontSize: '0.82rem',
@@ -1301,6 +1460,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 <div style={{ fontSize: '0.78rem', color: '#52525B', marginTop: 10 }}>
                   {activePreset.description}
                 </div>
+                  </>
+                )}
               </div>
             )}
 
@@ -1550,6 +1711,77 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             {/* TAB 5: FILTER WARNA FOTO */}
             {activeTab === 'filter' && (
               <div>
+                {handFrameSession && handFrameSession.slots.length > 0 && (
+                  <div
+                    style={{
+                      marginBottom: 18,
+                      padding: 12,
+                      borderRadius: 12,
+                      background: '#FAF7F2',
+                      border: '1.5px solid #18181B',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.8rem', fontWeight: 800, marginBottom: 8 }}>
+                      EFEK &amp; BINGKAI SLOT GESTUR
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+                      {handFrameSession.slots.map((slot, idx) => (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          className={`btn ${selectedSlotIdx === idx ? 'active-pill' : ''}`}
+                          style={{ minHeight: 32, padding: '3px 10px', fontSize: '0.74rem' }}
+                          onClick={() => setSelectedSlotIdx(idx)}
+                        >
+                          Frame #{idx + 1}
+                        </button>
+                      ))}
+                    </div>
+
+                    {handFrameSession.slots[selectedSlotIdx] && (
+                      <>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#52525B', marginBottom: 6 }}>
+                          Efek Isi Frame:
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                          {HAND_FRAME_FILTERS.map((hf) => (
+                            <button
+                              key={hf.id}
+                              type="button"
+                              className={`btn btn-lift ${
+                                handFrameSession.slots[selectedSlotIdx]?.filterId === hf.id ? 'active-pill' : ''
+                              }`}
+                              style={{ minHeight: 32, padding: '3px 10px', fontSize: '0.74rem' }}
+                              onClick={() => void handleUpdateSlotStyle(selectedSlotIdx, { filterId: hf.id })}
+                            >
+                              {hf.name}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#52525B', marginBottom: 6 }}>
+                          Gaya Bingkai:
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {HAND_FRAME_CHROMES.map((hc) => (
+                            <button
+                              key={hc.id}
+                              type="button"
+                              className={`btn btn-lift ${
+                                handFrameSession.slots[selectedSlotIdx]?.chromeId === hc.id ? 'active-pill' : ''
+                              }`}
+                              style={{ minHeight: 32, padding: '3px 10px', fontSize: '0.74rem' }}
+                              onClick={() => void handleUpdateSlotStyle(selectedSlotIdx, { chromeId: hc.id })}
+                            >
+                              {hc.name}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
                 <div
                   style={{
                     fontSize: '0.82rem',
@@ -1558,7 +1790,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                     marginBottom: 12,
                   }}
                 >
-                  FILTER WARNA ({activeFilter.name})
+                  {handFrameSession ? 'FILTER FOTO UTAMA' : 'FILTER WARNA'} ({activeFilter.name})
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {PHOTO_FILTER_PRESETS.map((flt) => (

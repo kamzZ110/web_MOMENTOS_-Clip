@@ -1,3 +1,4 @@
+import { ClassicProgress } from '../../components/StudioProgress';
 import React, { useState } from 'react';
 import {
   CLASSIC_TEMPLATE_PRESETS,
@@ -14,7 +15,7 @@ interface FrameSelectScreenProps {
   takeCount: number;
   onChangeTakeCount: (count: number) => void;
   roomCode?: string | null;
-  onNavigate: (screen: ScreenId) => void;
+  onNavigate?: (screen: ScreenId) => void;
 }
 
 type FrameCategory = 'strips' | 'instant';
@@ -55,16 +56,10 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
     INSTANT_IDS.includes(p.id)
   );
 
-  const selectedStripIdx = Math.max(
-    0,
-    stripPresets.findIndex((p) => p.id === layout)
-  );
-
-  const handleCycleStrip = (delta: number) => {
-    const nextIdx =
-      (selectedStripIdx + delta + stripPresets.length) % stripPresets.length;
-    onChangeLayout(stripPresets[nextIdx].id);
-  };
+  const presets = category === 'strips' ? stripPresets : instantPresets;
+  const selectedIndex = Math.max(0, presets.findIndex(preset => preset.id === layout));
+  const presetAtOffset = (offset: number) =>
+    presets[(selectedIndex + offset + presets.length) % presets.length];
 
   const handleSwitchCategory = (nextCat: FrameCategory) => {
     setCategory(nextCat);
@@ -85,10 +80,10 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
         key={preset.id}
         type="button"
         onClick={() => onChangeLayout(preset.id)}
-        className="surface-light"
+        aria-pressed={isSelected}
+        className="surface-light frame-carousel-card"
         style={{
           position: 'relative',
-          width: isSelected ? 215 : 185,
           padding: isFilm ? '14px 20px' : '16px 14px',
           borderRadius: isTicket ? 12 : 18,
           background: preset.frameTone,
@@ -97,10 +92,7 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
           boxShadow: isSelected
             ? '0 10px 24px rgba(188, 67, 116, 0.22)'
             : '4px 4px 0px #18181B',
-          transform: isSelected ? 'scale(1.03)' : 'scale(0.95)',
-          opacity: isSelected ? 1 : 0.84,
           cursor: 'pointer',
-          transition: 'all 0.2s ease',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -243,44 +235,7 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
   return (
     <div className="page-stack" style={{ maxWidth: 960, margin: '0 auto' }}>
       <section>
-        {/* Clean 4-Step Progress Bar */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'center',
-            gap: 8,
-            flexWrap: 'wrap',
-            marginBottom: 24,
-          }}
-        >
-          {[
-            { id: 'room' as ScreenId, label: '01. Pilih Mode' },
-            { id: 'frame-select' as ScreenId, label: '02. Pilih Frame' },
-            { id: 'camera' as ScreenId, label: '03. Kamera' },
-            { id: 'editor' as ScreenId, label: '04. Hasil & Edit' },
-          ].map((st, idx) => (
-            <React.Fragment key={st.id}>
-              <button
-                type="button"
-                className={`btn ${st.id === 'frame-select' ? 'active-pill' : ''}`}
-                style={{
-                  minHeight: 32,
-                  padding: '4px 12px',
-                  fontSize: '0.76rem',
-                  fontWeight: 700,
-                }}
-                onClick={() => onNavigate(st.id)}
-              >
-                {st.label}
-              </button>
-              {idx < 3 && (
-                <span style={{ alignSelf: 'center', opacity: 0.35, fontWeight: 700 }}>
-                  —
-                </span>
-              )}
-            </React.Fragment>
-          ))}
-        </div>
+        {onNavigate && <ClassicProgress current="frame-select" onSelect={onNavigate} />}
 
         <div className="page-intro" style={{ marginBottom: 22 }}>
           <span className="eyebrow-text">
@@ -295,28 +250,12 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
           </p>
         </div>
 
-        {/* Category Toggle + Pose Count Pills */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            gap: 12,
-            flexWrap: 'wrap',
-            marginBottom: 28,
-          }}
-        >
-          <div
-            className="glass-bar"
-            style={{
-              padding: 5,
-              display: 'inline-flex',
-              gap: 8,
-            }}
-          >
+        <div className="frame-selection-controls">
+          <fieldset className="frame-category-controls">
+            <legend>Jenis frame</legend>
             <button
               type="button"
-              className={`btn ${category === 'strips' ? 'active-pill' : ''}`}
+              className="btn frame-category-option" aria-pressed={category === 'strips'}
               style={{ minHeight: 36, padding: '6px 16px', fontSize: '0.82rem' }}
               onClick={() => handleSwitchCategory('strips')}
             >
@@ -324,24 +263,16 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
             </button>
             <button
               type="button"
-              className={`btn ${category === 'instant' ? 'active-pill' : ''}`}
+              className="btn frame-category-option" aria-pressed={category === 'instant'}
               style={{ minHeight: 36, padding: '6px 16px', fontSize: '0.82rem' }}
               onClick={() => handleSwitchCategory('instant')}
             >
               🖼️ Instant &amp; Kolase
             </button>
-          </div>
+          </fieldset>
 
-          <div
-            className="glass-bar"
-            style={{
-              padding: 5,
-              display: 'inline-flex',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 8,
-            }}
-          >
+          <fieldset className="frame-pose-controls">
+            <legend>Jumlah pose</legend>
             {([2, 3, 4] as const).map((cnt) => (
               <button
                 key={cnt}
@@ -426,167 +357,34 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
                 </span>
               </div>
             )}
-          </div>
+          </fieldset>
         </div>
 
-        {/* Category 1: Photo Strips 3-Card Carousel */}
-        {category === 'strips' ? (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 16,
-              flexWrap: 'wrap',
-              marginBottom: 28,
-            }}
-          >
-            <button
-              type="button"
-              className="btn btn-lift"
-              aria-label="Frame sebelumnya"
-              style={{
-                width: 44,
-                minHeight: 44,
-                padding: 0,
-                borderRadius: '50%',
-                fontSize: '1.2rem',
-              }}
-              onClick={() => handleCycleStrip(-1)}
-            >
-              ‹
-            </button>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 18,
-                flexWrap: 'wrap',
-              }}
-            >
-              {stripPresets.map((preset) => renderStripMiniCard(preset))}
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-lift"
-              aria-label="Frame berikutnya"
-              style={{
-                width: 44,
-                minHeight: 44,
-                padding: 0,
-                borderRadius: '50%',
-                fontSize: '1.2rem',
-              }}
-              onClick={() => handleCycleStrip(1)}
-            >
-              ›
-            </button>
-          </div>
-        ) : (
-          /* Category 2: Instant & Kolase Clean Stacked List */
-          <div
-            style={{
-              maxWidth: 640,
-              margin: '0 auto 28px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 12,
-            }}
-          >
-            {instantPresets.map((preset) => {
-              const isSelected = layout === preset.id;
+        <div className="frame-carousel" role="group" aria-label="Pilihan frame">
+          <button type="button" className="btn btn-lift carousel-chevron" aria-label="Frame sebelumnya"
+            onClick={() => onChangeLayout(presetAtOffset(-1).id)}><span aria-hidden="true">‹</span></button>
+          <div className="frame-carousel-track">
+            {[-1, 0, 1].map(offset => {
+              const preset = presetAtOffset(offset);
+              if (category === 'strips') return renderStripMiniCard(preset);
               return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onChangeLayout(preset.id)}
-                  className="clean-card interactive surface-light"
-                  style={{
-                    width: '100%',
-                    padding: '18px 22px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 16,
-                    textAlign: 'left',
-                    borderColor: isSelected ? '#BC4374' : '#18181B',
-                    borderWidth: isSelected ? 2.5 : 1.5,
-                    background: isSelected ? '#FCEEF3' : '#FFFFFF',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                    <div
-                      style={{
-                        width: 52,
-                        height: 52,
-                        borderRadius: 12,
-                        border: '1.5px solid #18181B',
-                        background: preset.frameTone,
-                        display: 'grid',
-                        gridTemplateColumns: '1fr 1fr',
-                        gap: 3,
-                        padding: 6,
-                        flexShrink: 0,
-                      }}
-                    >
-                      <span style={{ background: '#E89CB6', borderRadius: 2 }} />
-                      <span style={{ background: '#7AB3EF', borderRadius: 2 }} />
-                      <span style={{ background: '#A9C096', borderRadius: 2 }} />
-                      <span style={{ background: '#F6E8BA', borderRadius: 2 }} />
-                    </div>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <strong
-                          style={{
-                            fontFamily: 'var(--primitive-font-heading)',
-                            fontSize: '1.05rem',
-                            color: '#18181B',
-                          }}
-                        >
-                          {preset.name}
-                        </strong>
-                        {preset.isNew && (
-                          <span
-                            style={{
-                              fontSize: '0.62rem',
-                              fontWeight: 800,
-                              padding: '2px 7px',
-                              borderRadius: 999,
-                              background: '#BC4374',
-                              color: '#FFFFFF',
-                            }}
-                          >
-                            BARU
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: '0.86rem', color: '#52525B', marginTop: 2 }}>
-                        {preset.description}
-                      </div>
-                    </div>
-                  </div>
-
-                  <span
-                    style={{
-                      fontWeight: 800,
-                      fontSize: '0.84rem',
-                      color: isSelected ? '#BC4374' : '#52525B',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {isSelected ? '✓ Dipilih' : 'Pilih'}
+                <button type="button" key={preset.id} className="surface-light frame-carousel-card instant-frame-card"
+                  aria-pressed={layout === preset.id} onClick={() => onChangeLayout(preset.id)}>
+                  <span className="instant-frame-sample" style={{ background: preset.frameTone }}
+                    data-layout={preset.id} aria-hidden="true">
+                    {MINI_POSES.slice(0, preset.id === 'polaroid-duo' ? 2 : 4).map((pose, index) => <span key={index}>{pose}</span>)}
                   </span>
+                  <strong>{preset.name}</strong>
+                  <small>{preset.description}</small>
                 </button>
               );
             })}
           </div>
-        )}
+          <button type="button" className="btn btn-lift carousel-chevron" aria-label="Frame berikutnya"
+            onClick={() => onChangeLayout(presetAtOffset(1).id)}><span aria-hidden="true">›</span></button>
+        </div>
 
-        {/* Selected Frame Summary + Proceed CTA */}
-        <div
+        {onNavigate && <div
           style={{
             display: 'flex',
             justifyContent: 'center',
@@ -600,7 +398,7 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
             className="btn btn-lift"
             onClick={() => onNavigate('room')}
           >
-            ← Ganti Mode
+            Ganti Mode
           </button>
 
           <button
@@ -611,7 +409,7 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
           >
             Lanjut ke Kamera ({takeCount} Pose)
           </button>
-        </div>
+        </div>}
       </section>
     </div>
   );

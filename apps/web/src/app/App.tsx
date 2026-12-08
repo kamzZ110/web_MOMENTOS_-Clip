@@ -4,6 +4,7 @@ import {
   DEFAULT_STICKER_LIBRARY,
   type BoothMode,
   type CapturedFrame,
+  type HandFrameSessionData,
   type PhotoFilterId,
   type PlacedSticker,
   type RoomConnectionState,
@@ -30,6 +31,17 @@ import { CameraScreen } from '../features/camera/CameraScreen';
 import { ReviewScreen } from '../features/classic/ReviewScreen';
 import { EditorScreen } from '../features/editor/EditorScreen';
 import { ExportScreen } from '../features/export/ExportScreen';
+import type { HandFrameRetakeTarget } from '../features/handframe/HandFrameStudio';
+
+const HandFrameStudio = React.lazy(() =>
+  import('../features/handframe/HandFrameStudio').then((m) => ({
+    default: m.HandFrameStudio,
+  }))
+);
+
+const ENABLE_HANDFRAME =
+  (import.meta as ImportMeta & { env: Record<string, string | undefined> }).env
+    .VITE_ENABLE_HANDFRAME === 'true';
 import { FlipbookScreen } from '../features/flipbook/FlipbookScreen';
 import {
   realtimeClient,
@@ -151,7 +163,22 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
     };
   }, [activeScreen]);
 
+  const lastPrintedPhotos = useRef<string[]>([]);
+  const studioAccess = useRef({ modeChosen: false, cameraOpened: false, resultsReady: false });
+  const canEnterClassicScreen = (screen: ScreenId) => {
+    const access = studioAccess.current;
+    if (screen === 'hand-frame') return ENABLE_HANDFRAME;
+    if (screen === 'frame-select') return access.modeChosen;
+    if (screen === 'camera') return access.cameraOpened;
+    if (screen === 'review' || screen === 'editor' || screen === 'export') return access.resultsReady;
+    return true;
+  };
   const setActiveScreen = (screen: ScreenId) => {
+    if (screen === 'camera' && (
+      activeScreen === 'frame-select' || realtimeClient.getState().snapshot
+    )) studioAccess.current.cameraOpened = true;
+    if (!canEnterClassicScreen(screen)) return;
+
     const path = isPublicScreen(screen) ? publicPages[screen].path : '/booth/';
     if (window.location.pathname !== path || window.location.search) {
       window.history.pushState({ screen }, '', path);
@@ -161,7 +188,11 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
     showScreen(screen);
   };
   useEffect(() => {
-    const pop = () => showScreen(window.history.state?.screen ?? screenForPath(window.location.pathname));
+    const pop = () => {
+      const screen = window.history.state?.screen ?? screenForPath(window.location.pathname);
+      if (canEnterClassicScreen(screen)) showScreen(screen);
+      else showScreen('room');
+    };
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
   }, []);
@@ -199,6 +230,9 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
   const [takeCount, setTakeCount] = useState<number>(4);
   const [selectedFilter, setSelectedFilter] = useState<PhotoFilterId>('normal');
   const [frames, setFrames] = useState<CapturedFrame[]>(INITIAL_FRAMES);
+  const canOpenResults = frames.slice(0, takeCount).every(frame =>
+    !!frame.imageDataUrl && (mode !== 'duo' || !!frame.guestImageDataUrl));
+  studioAccess.current.resultsReady = canOpenResults;
   const [retakesRemaining, setRetakesRemaining] = useState<number>(3);
   const [layout, setLayout] = useState<TemplateLayoutId>('strip-1x4');
   const [stripTint, setStripTint] = useState<string>('#FFFFFF');
@@ -217,6 +251,8 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
   }, [activeScreen]);
   const currentRoom = useRef<string | null>(null);
   const [cameraPose, setCameraPose] = useState(0);
+  const [handFrameSession, setHandFrameSession] = useState<HandFrameSessionData | null>(null);
+  const [handFrameRetake, setHandFrameRetake] = useState<HandFrameRetakeTarget | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', isNight ? 'night' : 'day');
@@ -232,6 +268,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
       inviteHandled.current = true;
       const code = inviteCode.trim().toUpperCase();
       const saved = realtimeClient.getSavedSession();
+      studioAccess.current.modeChosen = true;
       setMode('duo');
       if (realtimeState.transport !== 'websocket' || saved?.code !== code) realtimeClient.joinRoom(code, 'Guest');
       setInvite({ code, flipbook: flow === 'flipbook' });
@@ -258,7 +295,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
         setLayout(next.snapshot.layout);
         setRetakesRemaining(next.snapshot.retakesRemaining);
 
-        if (next.snapshot.syncedFrames && next.snapshot.syncedFrames.length > 0) {
+        if (newRoom || next.snapshot.syncedFrames.length > 0) {
           setFrames((prev) =>
             (newRoom ? INITIAL_FRAMES : prev).map((fr, idx) => {
               const synced = next.snapshot?.syncedFrames.find(
@@ -288,6 +325,8 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
   }, []);
 
   const startFresh = (nextMode: BoothMode) => {
+    lastPrintedPhotos.current = [];
+    studioAccess.current = { modeChosen: true, cameraOpened: false, resultsReady: false };
     if (realtimeClient.getState().snapshot) realtimeClient.leaveRoom();
     currentRoom.current = null;
     setMode(nextMode);
@@ -297,6 +336,8 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
     setPlacedStickers([]);
     setStickers(DEFAULT_STICKER_LIBRARY.map(s => ({ ...s, active: false })));
     setCaption('');
+    setHandFrameSession(null);
+    setHandFrameRetake(null);
   };
   const handleStartMode = (nextMode: BoothMode, targetScreen: ScreenId) => {
     startFresh(nextMode);
@@ -352,6 +393,40 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
   const handleRetakeFrame = (frameId: number) => {
     setCameraPose(frameId - 1);
     setActiveScreen('camera');
+  };
+
+  const handleCompleteHandFrame = (session: HandFrameSessionData) => {
+    setMode('solo');
+    setHandFrameSession(session);
+    setHandFrameRetake(null);
+    const totalCount = Math.max(1, Math.min(8, 1 + session.slots.length));
+    setTakeCount(totalCount);
+    setFrames((prev) =>
+      prev.map((fr, idx) => {
+        if (idx === 0) {
+          return { ...fr, label: 'FOTO UTAMA', imageDataUrl: session.mainImageDataUrl };
+        }
+        const slot = session.slots[idx - 1];
+        if (slot) {
+          return {
+            ...fr,
+            label: `FRAME #${idx}`,
+            imageDataUrl: slot.styledCropDataUrl ?? slot.rawCropDataUrl ?? fr.imageDataUrl,
+          };
+        }
+        return fr;
+      })
+    );
+    studioAccess.current = { modeChosen: true, cameraOpened: true, resultsReady: true };
+    setActiveScreen('editor');
+  };
+
+  const handleRetakeHandFrame = (target: HandFrameRetakeTarget | null) => {
+    setHandFrameRetake(target);
+    if (!target) {
+      setHandFrameSession(null);
+    }
+    setActiveScreen('hand-frame');
   };
 
   const handleAddPlacedSticker = (stk: StickerItem): string => {
@@ -528,6 +603,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
               layout={layout}
               onChangeLayout={handleChangeLayout}
               frames={frames}
+              canOpenResults={canOpenResults}
               initialPose={cameraPose}
               onCaptureFrame={handleCaptureFrame}
               realtimeState={realtimeState}
@@ -547,6 +623,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
 
           {activeScreen === 'editor' && (
             <EditorScreen
+              lastPrintedPhotos={lastPrintedPhotos}
               mode={mode}
               takeCount={takeCount}
               frames={frames}
@@ -567,8 +644,40 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
               onRemovePlacedSticker={handleRemovePlacedSticker}
               onUndoByOwner={handleUndoByOwner}
               realtimeState={realtimeState}
+              handFrameSession={handFrameSession}
+              onUpdateHandFrameSession={(nextSession) => {
+                setHandFrameSession(nextSession);
+                setFrames((prev) =>
+                  prev.map((fr, idx) => {
+                    if (idx === 0) return { ...fr, imageDataUrl: nextSession.mainImageDataUrl };
+                    const slot = nextSession.slots[idx - 1];
+                    return slot
+                      ? { ...fr, imageDataUrl: slot.styledCropDataUrl ?? slot.rawCropDataUrl ?? fr.imageDataUrl }
+                      : fr;
+                  })
+                );
+              }}
+              onRetakeHandFrame={handleRetakeHandFrame}
               onNavigate={setActiveScreen}
             />
+          )}
+
+          {ENABLE_HANDFRAME && activeScreen === 'hand-frame' && (
+            <React.Suspense fallback={null}>
+              <HandFrameStudio
+                initialSession={handFrameRetake ? handFrameSession : null}
+                retakeTarget={handFrameRetake}
+                onComplete={handleCompleteHandFrame}
+                onBack={() => {
+                  if (handFrameRetake) {
+                    setHandFrameRetake(null);
+                    setActiveScreen('editor');
+                  } else {
+                    setActiveScreen('room');
+                  }
+                }}
+              />
+            </React.Suspense>
           )}
 
           {activeScreen === 'flipbook' && (
@@ -594,6 +703,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
               caption={caption}
               stickers={stickers}
               placedStickers={placedStickers}
+              handFrameSession={handFrameSession}
               onNavigate={setActiveScreen}
             />
           )}

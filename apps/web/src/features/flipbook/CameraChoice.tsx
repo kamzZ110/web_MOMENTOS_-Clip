@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { FLIPBOOK_CAPTURE_FRAME_COUNT, type CameraAccessoryId, type FlipbookEffectOverlayId } from '@momentos/shared';
-import samplePhotoUrl from '@assets/Gemini_Generated_Image_1w8io41w8io41w8i.jpg';
+import samplePhotoUrl from '@assets/sample-duo-strip.jpg';
 import { drawCameraAccessory } from '../../lib/cameraAccessories';
 import { drawFlipbookRecordingOverlay } from '../../lib/mediaEngine';
 
@@ -39,7 +39,9 @@ export function CameraChoice({ label, selected, onSelect, cssFilter, accessory, 
       if (!active) return;
       // Crop the existing studio sample to its first portrait on the right.
       const x = photo.naturalWidth * 0.615;
-      const y = photo.naturalHeight * 0.06;
+      const needsHeadroom = accessory === 'knit-beanie' ||
+        accessory === 'floating-love' || accessory === 'star-sparkle';
+      const y = photo.naturalHeight * (needsHeadroom ? 0.028 : 0.06);
       const cropSize = photo.naturalWidth * 0.29;
       const point = (u: number, v: number) => ({
         x: (u * photo.naturalWidth - x) / cropSize * SIZE,
@@ -57,7 +59,7 @@ export function CameraChoice({ label, selected, onSelect, cssFilter, accessory, 
           upperTemples: [point(0.704, 0.113), point(0.829, 0.128)],
           forehead: point(0.766, 0.112),
           nose: point(0.762, 0.169),
-        }, 0);
+        }, 650);
       }
       if (overlay) {
         const previewFrame = Math.round(FLIPBOOK_CAPTURE_FRAME_COUNT * (overlay === 'confetti-burst' ? .14 : .46));

@@ -1,0 +1,34 @@
+.hand-studio{width:min(100%,960px);margin:0 auto;padding:24px clamp(10px,3vw,28px) 64px}
+.hand-studio header{text-align:center;margin:32px auto 24px;max-width:60ch}
+.hand-kicker,.handframe-entry small,.hand-panel-top span,.java-role{font:700 .74rem/1.4 ui-monospace,monospace;letter-spacing:.11em}
+.hand-studio h1{font-size:clamp(38px,6vw,64px);letter-spacing:-.05em;line-height:1.07;margin:10px 0}
+.hand-studio h1 em{font-family:Georgia,serif;font-weight:400;color:var(--pink,#c63c70)}
+.hand-console,.hand-review{border:2px solid #1c1922;border-radius:24px;background:#25222b;color:#faf4ed;overflow:hidden;box-shadow:0 6px 0 #110f15}
+.hand-panel-top,.hand-actions,.hand-controls label{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.hand-panel-top{justify-content:space-between;padding:12px 20px}
+.hand-panel-top strong::before{content:'';display:inline-block;width:8px;height:8px;background:#f0a7bf;border-radius:50%;margin-right:9px}
+.hand-view{position:relative;isolation:isolate;background:#121015}
+.hand-view canvas,.hand-print{display:block;width:100%;height:auto}
+.hand-source{position:absolute;inset:0;width:1px;height:1px;opacity:.01;pointer-events:none}
+.hand-counter,.camera-wait{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.hand-counter{color:white;font:800 clamp(50px,10vw,104px)/1 system-ui;text-shadow:0 2px 16px #0009;animation:finder-count .38s ease-out both}
+.camera-wait{text-align:center;padding:24px}
+.hand-meter{height:5px;background:#44414b}.hand-meter i{display:block;height:100%;background:linear-gradient(90deg,#ffc6ca,#e692b8,#a7eed5);transition:width .1s linear}
+.hand-controls{padding:16px clamp(14px,3vw,26px) 22px}.hand-controls p{margin:0 0 12px}.hand-controls p:last-child{margin:0}
+.hand-toolbar{display:flex;flex-direction:column;gap:12px}
+.hand-manual-row{padding-top:10px;border-top:1px solid rgba(255,255,255,.14)}
+.hand-controls .btn,.hand-review .btn,.handframe-entry .btn{background:#fff9ec;color:#221d21}
+.hand-controls .btn-primary-pop,.hand-review .btn-primary-pop{background:#cf4577;color:white}
+.hand-controls input{accent-color:#df88ad;max-width:35vw}
+.hand-review{padding:16px}.hand-print{border:8px solid #fff8e9;border-bottom-width:24px;box-sizing:border-box}
+.hand-proof{display:flex;gap:16px;flex-wrap:wrap;margin:14px 0}.hand-proof a{display:inline-flex;align-items:center;gap:8px;color:inherit;font-size:.9rem}
+.hand-proof img{width:54px;height:38px;object-fit:cover;border:2px solid #f8e9db}
+.handframe-entry{display:flex;align-items:center;gap:clamp(12px,2vw,26px);background:#29242e;color:#fff7eb;padding:clamp(16px,3vw,28px);border:2px solid #201a24;border-radius:20px;flex-wrap:wrap}
+.handframe-entry h3,.handframe-entry p{margin:.2em 0}.handframe-entry small{color:#f1aac3}.handframe-entry .btn{margin-inline-start:auto}
+.finder-emblem{width:64px;height:52px;display:grid;place-items:center;transform:rotate(-9deg);border:3px solid #efb1ce;border-radius:7px;box-shadow:5px 5px 0 #866a8d}
+.finder-emblem i{width:26px;height:26px;border:4px double #fae9d2;border-radius:50%}
+@keyframes finder-count{from{opacity:.1;transform:scale(1.18)}to{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.hand-counter{animation:none}.hand-meter i{transition:none}}
+
+.hand-composition { margin: 0 0 16px; }
+.hand-composition summary { cursor: pointer; margin-bottom: 10px; }

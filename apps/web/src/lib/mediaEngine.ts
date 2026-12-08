@@ -6,6 +6,7 @@ import {
   type CapturedFrame,
   type ExportFormat,
   type FlipbookEffectOverlayId,
+  type HandFrameSessionData,
   type PhotoFilterId,
   type PlacedSticker,
   type StickerItem,
@@ -13,6 +14,7 @@ import {
 } from '@momentos/shared';
 import { cameraCoverCrop, drawTrackedCameraAccessory, flipbookCameraBoxes, hasCameraFrame, type CameraBox, type FaceAnchors } from './cameraAccessories';
 import { drawLiveGestureEffect, type GestureVisual } from '../features/flipbook/drawEffectDemo';
+import { placeStyledFrame, renderStyledCropCanvas } from '../features/handframe/handFrameEffects';
 
 export const FLIPBOOK_FRAME_WIDTH = 640;
 export const FLIPBOOK_FRAME_HEIGHT = 360;
@@ -485,11 +487,24 @@ export async function renderClassicCompositeDataUrl(params: {
     ctx.fillText(caption || 'MOMENTOS • 2026', canvas.width / 2, footerY);
   }
 
-  // Render freeform Canva-style placed stickers
+  drawCanvasStickers(ctx, canvas.width, canvas.height, placedStickers, activeStickers, sidePad);
+
+  const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
+  return canvas.toDataURL(mime, format === 'jpg' ? 0.92 : 1);
+}
+
+function drawCanvasStickers(
+  ctx: CanvasRenderingContext2D,
+  canvasWidth: number,
+  canvasHeight: number,
+  placedStickers: PlacedSticker[],
+  activeStickers: StickerItem[],
+  sidePad: number
+) {
   if (placedStickers.length > 0) {
     for (const ps of placedStickers) {
-      const px = (ps.xPct / 100) * canvas.width;
-      const py = (ps.yPct / 100) * canvas.height;
+      const px = (ps.xPct / 100) * canvasWidth;
+      const py = (ps.yPct / 100) * canvasHeight;
       ctx.save();
       ctx.translate(px, py);
       ctx.rotate((ps.rotation * Math.PI) / 180);
@@ -518,12 +533,12 @@ export async function renderClassicCompositeDataUrl(params: {
     }
   } else if (activeStickers.length > 0) {
     let sx = sidePad;
-    const sy = canvas.height - 130;
+    const sy = canvasHeight - 130;
     activeStickers.slice(0, 6).forEach((stk) => {
       const text = `${stk.emoji} ${stk.badgeText ?? stk.label}`;
       ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
       const tw = ctx.measureText(text).width + 24;
-      if (sx + tw > canvas.width - sidePad) return;
+      if (sx + tw > canvasWidth - sidePad) return;
 
       ctx.fillStyle = stk.category === 'tape' ? 'rgba(232,156,182,0.88)' : '#FFFFFF';
       drawRoundedRectPath(ctx, sx, sy, tw, 34, 17);
@@ -537,7 +552,204 @@ export async function renderClassicCompositeDataUrl(params: {
       sx += tw + 10;
     });
   }
+}
 
+export async function restyleHandFrameSlotUrl(
+  rawCropDataUrl: string,
+  w: number,
+  h: number,
+  filterId: HandFrameSessionData['slots'][number]['filterId'],
+  chromeId: HandFrameSessionData['slots'][number]['chromeId'],
+  slotIndex: number,
+): Promise<string> {
+  const img = await loadImage(rawCropDataUrl);
+  const styled = renderStyledCropCanvas(img, w, h, filterId, chromeId, slotIndex);
+  return styled.toDataURL('image/png');
+}
+
+export async function renderHandFrameCompositeDataUrl(params: {
+  session: HandFrameSessionData;
+  frames: CapturedFrame[];
+  layout: TemplateLayoutId;
+  stripTint: string;
+  selectedFilter: PhotoFilterId;
+  caption: string;
+  stickers: StickerItem[];
+  placedStickers?: PlacedSticker[];
+  format: ExportFormat;
+}): Promise<string> {
+  const {
+    session,
+    frames,
+    layout,
+    stripTint,
+    selectedFilter,
+    caption,
+    stickers,
+    placedStickers = [],
+    format,
+  } = params;
+
+  if (session.editorLayout === 'classic-strip') {
+    return renderClassicCompositeDataUrl({
+      mode: 'solo',
+      frames,
+      layout,
+      stripTint,
+      selectedFilter,
+      caption,
+      stickers,
+      placedStickers,
+      format,
+    });
+  }
+
+  const cssFilter = getCssFilterById(selectedFilter);
+  const activeStickers = stickers.filter((s) => s.active);
+  const isCard = session.editorLayout === 'hand-card';
+  const canvasWidth = isCard ? 960 : 1280;
+  const canvasHeight = isCard ? 1040 : 850;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasWidth;
+  canvas.height = canvasHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  const paperBg = stripTint;
+  const isDarkPaper = paperBg === '#18181B';
+  ctx.fillStyle = paperBg;
+  ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+  ctx.strokeStyle = '#18181B';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(14, 14, canvasWidth - 28, canvasHeight - 28);
+
+  // Header
+  ctx.textAlign = 'center';
+  ctx.fillStyle = isDarkPaper ? '#FAF3EA' : '#18181B';
+  ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('MOMENTOS · GESTURE BOOTH', canvasWidth / 2, 54);
+  ctx.textAlign = 'left';
+
+  const sidePad = 40;
+  const mainImg = session.mainImageDataUrl ? await loadImage(session.mainImageDataUrl).catch(() => null) : null;
+
+  if (!isCard) {
+    // Full-bleed Gesture Overlay Template
+    const stageX = sidePad;
+    const stageY = 76;
+    const stageW = canvasWidth - sidePad * 2;
+    const stageH = Math.round((stageW * session.canvasHeight) / session.canvasWidth);
+
+    ctx.save();
+    drawRoundedRectPath(ctx, stageX, stageY, stageW, stageH, 10);
+    ctx.clip();
+    if (mainImg) {
+      ctx.save();
+      ctx.filter = cssFilter;
+      ctx.drawImage(mainImg, stageX, stageY, stageW, stageH);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#FCEEF3';
+      ctx.fillRect(stageX, stageY, stageW, stageH);
+    }
+
+    const scaleX = stageW / session.canvasWidth;
+    const scaleY = stageH / session.canvasHeight;
+    for (let i = 0; i < session.slots.length; i++) {
+      const slot = session.slots[i];
+      const src = slot.rawCropDataUrl ?? slot.styledCropDataUrl;
+      if (!src) continue;
+      try {
+        const cropImg = await loadImage(src);
+        const targetW = slot.geometry.w * scaleX;
+        const targetH = slot.geometry.h * scaleY;
+        const styled = slot.rawCropDataUrl
+          ? renderStyledCropCanvas(cropImg, targetW, targetH, slot.filterId, slot.chromeId, i)
+          : (() => {
+              const c = document.createElement('canvas');
+              c.width = Math.max(2, Math.round(targetW));
+              c.height = Math.max(2, Math.round(targetH));
+              c.getContext('2d')?.drawImage(cropImg, 0, 0, c.width, c.height);
+              return c;
+            })();
+        placeStyledFrame(ctx, styled, {
+          x: stageX + slot.geometry.x * scaleX,
+          y: stageY + slot.geometry.y * scaleY,
+          w: targetW,
+          h: targetH,
+          angle: slot.geometry.angle,
+        });
+      } catch {
+        // Ignore broken slot asset
+      }
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = '#18181B';
+    ctx.lineWidth = 3;
+    drawRoundedRectPath(ctx, stageX, stageY, stageW, stageH, 10);
+    ctx.stroke();
+  } else {
+    // Framed Card Template (Main on top, Gesture Frames below)
+    const mainW = canvasWidth - sidePad * 2;
+    const mainH = Math.round((mainW * 9) / 16);
+    const mainY = 76;
+
+    ctx.save();
+    drawRoundedRectPath(ctx, sidePad, mainY, mainW, mainH, 10);
+    ctx.clip();
+    if (mainImg) {
+      ctx.filter = cssFilter;
+      ctx.drawImage(mainImg, sidePad, mainY, mainW, mainH);
+    } else {
+      ctx.fillStyle = '#FCEEF3';
+      ctx.fillRect(sidePad, mainY, mainW, mainH);
+    }
+    ctx.restore();
+    ctx.strokeStyle = '#18181B';
+    ctx.lineWidth = 3;
+    drawRoundedRectPath(ctx, sidePad, mainY, mainW, mainH, 10);
+    ctx.stroke();
+
+    const slotCount = Math.max(1, session.slots.length);
+    const gap = 24;
+    const cardW = slotCount === 1 ? 520 : Math.floor((mainW - gap) / 2);
+    const cardH = 320;
+    const startX = slotCount === 1 ? (canvasWidth - cardW) / 2 : sidePad;
+    const cardY = mainY + mainH + 26;
+
+    for (let i = 0; i < session.slots.length; i++) {
+      const slot = session.slots[i];
+      const cx = startX + i * (cardW + gap);
+      const src = slot.rawCropDataUrl ?? slot.styledCropDataUrl;
+      if (!src) continue;
+      try {
+        const cropImg = await loadImage(src);
+        const styled = slot.rawCropDataUrl
+          ? renderStyledCropCanvas(cropImg, cardW, cardH, slot.filterId, slot.chromeId, i)
+          : (() => {
+              const c = document.createElement('canvas');
+              c.width = cardW;
+              c.height = cardH;
+              c.getContext('2d')?.drawImage(cropImg, 0, 0, cardW, cardH);
+              return c;
+            })();
+        ctx.drawImage(styled, cx, cardY, cardW, cardH);
+      } catch {
+        ctx.fillStyle = '#EBF4FD';
+        ctx.fillRect(cx, cardY, cardW, cardH);
+      }
+    }
+  }
+
+  // Footer caption
+  ctx.textAlign = 'center';
+  ctx.fillStyle = isDarkPaper ? '#FAF3EA' : '#18181B';
+  ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(caption || 'MOMENTOS • 2026', canvasWidth / 2, canvasHeight - 46);
+  ctx.textAlign = 'left';
+
+  drawCanvasStickers(ctx, canvasWidth, canvasHeight, placedStickers, activeStickers, sidePad);
   const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
   return canvas.toDataURL(mime, format === 'jpg' ? 0.92 : 1);
 }

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { BoothMode, ScreenId } from '@momentos/shared';
 import { InstantCameraRig, MiniCameraStripIcon } from '../../components/InstantCameraRig';
-import duoStripPhotoUrl from '@assets/Gemini_Generated_Image_1w8io41w8io41w8i.jpg';
+import duoStripPhotoUrl from '@assets/sample-duo-strip.jpg';
 
 interface InfoPageProps {
   mode: BoothMode;
@@ -161,7 +161,7 @@ export const HowItWorksPage: React.FC<InfoPageProps> = ({
             className="btn btn-lift"
             onClick={() => onSelectScreen('home')}
           >
-            ← Kembali ke Beranda
+            Kembali ke Beranda
           </button>
         </div>
       </section>
@@ -297,7 +297,7 @@ export const ModesInfoPage: React.FC<InfoPageProps> = ({
           className="btn btn-lift"
           onClick={() => onSelectScreen('home')}
         >
-          ← Kembali ke Beranda
+          Kembali ke Beranda
         </button>
       </div>
     </div>
@@ -447,7 +447,7 @@ export const StudioFeaturesPage: React.FC<InfoPageProps> = ({
           className="btn btn-lift"
           onClick={() => onSelectScreen('home')}
         >
-          ← Kembali ke Beranda
+          Kembali ke Beranda
         </button>
       </div>
     </div>
@@ -586,7 +586,7 @@ export const PrivacyInfoPage: React.FC<InfoPageProps> = ({
           className="btn btn-lift"
           onClick={() => onSelectScreen('home')}
         >
-          ← Kembali ke Beranda
+          Kembali ke Beranda
         </button>
       </div>
     </div>

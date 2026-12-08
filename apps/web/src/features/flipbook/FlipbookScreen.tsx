@@ -1,3 +1,4 @@
+import { StudioProgress } from '../../components/StudioProgress';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FLIPBOOK_OVERLAY_EFFECTS,
@@ -60,14 +61,14 @@ const CAPTURE_SECONDS = FLIPBOOK_CAPTURE_DURATION_MS / 1000;
 const CAPTURE_ASPECT_RATIO = `${CAPTURE_WIDTH} / ${CAPTURE_HEIGHT}`;
 const GIF_PAGE_DELAY_MS = 85; // ~12 FPS fast book flip
 
-const FLIPBOOK_STEPS: Array<{ step: FlipbookStep; num: string; label: string }> = [
-  { step: 1, num: '01', label: 'Cara Kerja & Efek' },
-  { step: 2, num: '02', label: 'Pilih Mode' },
-  { step: 3, num: '03', label: 'Tema Sampul' },
-  { step: 4, num: '04', label: 'Take Flipbook' },
-  { step: 5, num: '05', label: 'Preview & Retake' },
-  { step: 6, num: '06', label: 'Unduh .GIF' },
-];
+const FLIPBOOK_STEPS = [
+  { id: 1, label: 'Cara Kerja & Efek' },
+  { id: 2, label: 'Pilih Mode' },
+  { id: 3, label: 'Tema Sampul' },
+  { id: 4, label: 'Take Flipbook' },
+  { id: 5, label: 'Preview & Retake' },
+  { id: 6, label: 'Unduh .GIF' },
+] as const;
 
 const POSE_SEQUENCE_EMOJIS_SOLO = [
   '👋😊',
@@ -131,6 +132,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
   const showcaseOverlay = FLIPBOOK_OVERLAY_EFFECTS.find((effect) => effect.id === showcaseOverlayId) ?? FLIPBOOK_OVERLAY_EFFECTS[0];
 
   // Step 2 Duo Host / Guest Join states (no name input!)
+  const [pendingGuestCode, setPendingGuestCode] = useState<string | null>(null);
   const [guestInputCode, setGuestInputCode] = useState('');
   const [copiedType, setCopiedType] = useState<'none' | 'code' | 'link'>('none');
 
@@ -477,10 +479,20 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
     const code = guestInputCode.trim().toUpperCase();
     if (!code) return;
     onChangeMode?.('duo');
+    setPendingGuestCode(code);
     realtimeClient.joinRoom(code, 'Guest');
-    setStep(3);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    if (!pendingGuestCode) return;
+    if (realtimeState?.role === 'guest' && roomCode === pendingGuestCode) {
+      setPendingGuestCode(null);
+      setStep(3);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (realtimeState?.lastError) {
+      setPendingGuestCode(null);
+    }
+  }, [pendingGuestCode, realtimeState?.role, realtimeState?.lastError, roomCode]);
 
   const scheduleRecording = (delayMs: number) => {
     setDuoInvitation(null);
@@ -511,13 +523,13 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
 
   const handleStartCountdownAndRecord = () => {
     if (recordBlocked || isRecording || countdown !== null) return;
-    if (!isDuo || !secondGesture || !firstGesture) {
+    if (!isDuo) {
       scheduleRecording(2250);
       return;
     }
     if (!guestOnThisDevice && !duoInvitation) {
       const attempt = crypto.randomUUID();
-      if (realtimeClient.sendFlipbookCue({ action: 'offer', attempt, first: firstGesture.id, second: secondGesture.id })) {
+      if (realtimeClient.sendFlipbookCue({ action: 'offer', attempt, first: firstGesture?.id ?? 'none', second: secondGesture?.id ?? 'none' })) {
         setDuoInvitation({ attempt, accepted: false });
       } else setRecordingError('Sambungkan kamera Guest sebelum memulai take bersama.');
     }
@@ -541,9 +553,9 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
       if (guestOnThisDevice && cue.action === 'offer' && !duoInvitation) {
         const first = EFFECT_DEMOS.find(effect => effect.id === cue.first);
         const second = EFFECT_DEMOS.find(effect => effect.id === cue.second);
-        if (!first || !second || first === second) return;
-        setRecordingGestureId(first.id);
-        setNextId(second.id);
+        if ((!first && cue.first !== 'none') || (!second && cue.second !== 'none') || (second && (!first || first === second))) return;
+        setRecordingGestureId(first?.id ?? 'none');
+        setNextId(second?.id ?? 'none');
         setDuoInvitation({ attempt: cue.attempt, accepted: false });
         return;
       }
@@ -653,40 +665,8 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
   return (
     <div className="page-stack" style={{ maxWidth: step === 4 ? 1440 : 1060, margin: '0 auto' }}>
       <section>
-        {/* 6-Step Progress Bar */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'center',
-            gap: 8,
-            flexWrap: 'wrap',
-            marginBottom: 24,
-          }}
-        >
-          {FLIPBOOK_STEPS.map((st, idx) => (
-            <React.Fragment key={st.step}>
-              <button
-                type="button"
-                className={`btn ${step === st.step ? 'active-pill' : ''}`}
-                style={{
-                  minHeight: 32,
-                  padding: '4px 11px',
-                  fontSize: '0.74rem',
-                  fontWeight: 700,
-                }}
-                onClick={() => setStep(st.step)}
-                disabled={takeActive || (st.step >= 5 && !capturedFrames.length)}
-              >
-                {st.num}. {st.label}
-              </button>
-              {idx < FLIPBOOK_STEPS.length - 1 && (
-                <span style={{ alignSelf: 'center', opacity: 0.35, fontWeight: 700 }}>
-                  —
-                </span>
-              )}
-            </React.Fragment>
-          ))}
-        </div>
+        <StudioProgress steps={FLIPBOOK_STEPS} current={step}
+          lastAvailable={step - 1} onSelect={setStep} disabled={takeActive} />
 
         {/* =====================================================================
             LANGKAH 1: CARA KERJA & SHOWCASE CONTOH EFEK INTERAKTIF
@@ -1254,7 +1234,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                   type="button"
                   className="btn btn-primary-pop"
                   style={{ minHeight: 42, padding: '8px 20px', fontSize: '0.86rem' }}
-                  disabled={!guestInputCode.trim()}
+                  disabled={!guestInputCode.trim() || pendingGuestCode !== null}
                   onClick={handleJoinDuoGuestStep2}
                 >
                   Gabung
@@ -1331,12 +1311,13 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                     className="btn btn-lift"
                     onClick={() => setStep(2)}
                   >
-                    ← Pilih Mode
+                    Pilih Mode
                   </button>
                   <button
                     type="button"
                     className="btn btn-primary-pop"
                     style={{ flex: 1, minHeight: 46 }}
+                    disabled={isDuo && !roomCode}
                     onClick={() => {
                       setStep(4);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1636,6 +1617,12 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                   {showPreviewEffects && <canvas ref={previewEffectsRef} className="flipbook-preview-effects"
                     width={CAPTURE_WIDTH} height={CAPTURE_HEIGHT} aria-hidden="true" />}
 
+                  {roomCode && (
+                    <div className="flipbook-mic-position" data-guest={guestOnThisDevice}>
+                      <DuoVoiceControls key={roomCode} remoteAudio={realtimeState?.remoteAudioStream ?? null} />
+                    </div>
+                  )}
+
                   {/* Guided Pose Prompt Pill at Bottom of Camera */}
                   <div
                     style={{
@@ -1737,7 +1724,6 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                     width: '100%',
                   }}
                 >
-                  {roomCode && <DuoVoiceControls key={roomCode} remoteAudio={realtimeState?.remoteAudioStream ?? null} />}
                   {duoInvitation && <button type="button" className="btn" onClick={cancelInvitation}>Batalkan take</button>}
                   <button
                     type="button"
@@ -1754,7 +1740,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                     className="btn btn-primary-pop"
                     style={{ minHeight: 50, padding: '10px 28px', fontSize: '0.95rem' }}
                     disabled={recordBlocked || takeActive ||
-                      (!!secondGesture && isDuo && (!realtimeState?.dataChannelOpen || guestOnThisDevice))}
+                      (isDuo && (!realtimeState?.dataChannelOpen || guestOnThisDevice))}
                     onClick={handleStartCountdownAndRecord}
                   >
                     {isRecording
@@ -1762,7 +1748,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                       : countdown !== null
                         ? `⏳ Mulai dalam ${countdown}...`
                         : duoInvitation ? 'Menyiapkan take bersama…'
-                        : secondGesture && guestOnThisDevice ? 'Menunggu Host memulai take'
+                        : guestOnThisDevice ? 'Menunggu Host memulai take'
                         : 'Mulai Take Flipbook (' + TOTAL_FRAMES + ' Frame · ' + CAPTURE_SECONDS + ' Detik)'}
                   </button>
 
@@ -1776,7 +1762,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                       window.scrollTo({ top: 0 });
                     }}
                   >
-                    ← Tema Sampul
+                    Tema Sampul
                   </button>
                 </div>
               </div>
@@ -2391,7 +2377,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                     className="btn btn-lift"
                     onClick={() => setStep(5)}
                   >
-                    ← Preview &amp; Retake
+                    Preview &amp; Retake
                   </button>
                   <button
                     type="button"

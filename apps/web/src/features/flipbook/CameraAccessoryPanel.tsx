@@ -13,6 +13,12 @@ const ACCESSORIES: Record<CameraAccessoryId, string> = {
   'cat-ears': 'Telinga Kucing',
   'star-glasses': 'Kacamata Bintang',
   'clown-nose': 'Hidung Badut',
+  'clear-glasses': 'Kacamata Bening',
+  'oval-sunglasses': 'Kacamata Hitam Oval',
+  'knit-beanie': 'Kupluk Rajut',
+  'hair-bow': 'Pita Rambut',
+  'floating-love': 'Love Melayang',
+  'star-sparkle': 'Kilau Bintang',
 };
 
 interface AccessoryPickerProps {
@@ -152,6 +158,7 @@ export function CameraAccessoryDemo({ allowCamera, cameraActive, onToggleCamera 
   const [movement, setMovement] = useState(0);
   const [playCount, setPlayCount] = useState(0);
   const live = allowCamera && cameraActive;
+  const animated = selected === 'floating-love' || selected === 'star-sparkle';
 
   useEffect(() => {
     if (live) return;
@@ -164,16 +171,16 @@ export function CameraAccessoryDemo({ allowCamera, cameraActive, onToggleCamera 
     const start = performance.now();
     let frame = 0;
     const animate = (now: number) => {
-      const elapsed = Math.min(now - start, 2100);
-      const phase = elapsed / 2100 * Math.PI;
+      const elapsed = now - start;
+      const phase = Math.min(elapsed, 2100) / 2100 * Math.PI;
       const amount = movement === 2 ? Math.sin(phase) : Math.sin(phase * 2);
       drawDemo(ctx, selected, movement, amount, elapsed);
-      if (elapsed < 2100) frame = window.requestAnimationFrame(animate);
+      if (animated || elapsed < 2100) frame = window.requestAnimationFrame(animate);
     };
     drawDemo(ctx, selected, movement, 0, 0);
     frame = window.requestAnimationFrame(animate);
     return () => window.cancelAnimationFrame(frame);
-  }, [selected, movement, playCount, live]);
+  }, [selected, movement, playCount, live, animated]);
 
   return (
     <section className="clean-card camera-accessory-demo" aria-labelledby="camera-accessory-demo-title">
