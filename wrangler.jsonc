@@ -1,9 +1,26 @@
 {
   "name": "web---photobooth-momentos",
+  "main": "apps/server/src/cloudflare.ts",
   "compatibility_date": "2026-11-26",
+  "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./apps/web/dist",
+    "binding": "ASSETS",
     "html_handling": "force-trailing-slash",
     "not_found_handling": "none"
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ROOM_HUB",
+        "class_name": "MomentosRoomHub"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["MomentosRoomHub"]
+    }
+  ]
 }
