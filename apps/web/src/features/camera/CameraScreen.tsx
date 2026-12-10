@@ -57,6 +57,7 @@ interface CameraScreenProps {
 
 export const CameraScreen: React.FC<CameraScreenProps> = ({
   mode,
+  isNight = false,
   takeCount,
   onChangeTakeCount,
   selectedFilter,
@@ -169,6 +170,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
         if (isDuo) realtimeClient.attachLocalStream(stream);
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => {});
         }
         const list = await listVideoInputDevices();
         if (active) setDevices(list);
@@ -196,6 +198,9 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   useEffect(() => {
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = remoteStream;
+      if (remoteStream) {
+        void remoteVideoRef.current.play().catch(() => {});
+      }
     }
   }, [remoteStream, isDuo, permissionState]);
 
@@ -900,7 +905,11 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                 ))}
               </div>
               {myPhoto && !busy && <figure className="pose-review"><img src={myPhoto} alt={'Hasil pose ' + (currentShot + 1)} /><figcaption>Hasil pose {currentShot + 1}</figcaption></figure>}
-              {captureError && <p role="alert">{captureError}</p>}
+              {captureError && (
+                <p role="alert" style={{ color: isNight ? '#F87171' : '#DC2626', fontWeight: 700 }}>
+                  {captureError}
+                </p>
+              )}
               <div className="classic-camera-actions">
                 <button
                   type="button"
@@ -947,7 +956,11 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                     (approved ? 'Foto ulang disetujui. ' : '') +
                     (activeRole === 'host' ? 'Tekan Jepret untuk mulai.' : 'Tunggu Host memulai hitung mundur.')}
                 </p>}
-                {isDuo && realtimeState?.lastError && <p role="alert">{realtimeState.lastError}</p>}
+                {isDuo && realtimeState?.lastError && (
+                  <p role="alert" style={{ color: isNight ? '#F87171' : '#DC2626', fontWeight: 700 }}>
+                    {realtimeState.lastError}
+                  </p>
+                )}
               </div>
             </div>
             <fieldset className="flipbook-choice-panel flipbook-filter-panel" aria-label="Filter warna kamera"

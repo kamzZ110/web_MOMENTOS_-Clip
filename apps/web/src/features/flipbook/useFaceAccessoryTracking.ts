@@ -86,6 +86,7 @@ function useVideoLandmarks<T>(
     let tracker: Landmarker<T> | null = null;
     let lastVideoTime = -1;
     let lastFrameAt = -Infinity;
+    let lastTimestampMs = 0;
     let present = false;
     let lastStatus: TrackingStatus = 'loading';
     const input = document.createElement('canvas');
@@ -113,7 +114,9 @@ function useVideoLandmarks<T>(
       const video = videoRef.current;
       try {
         if (hasCameraFrame(video) && !video.paused) {
-          if (lastVideoTime !== video.currentTime && now - lastFrameAt >= TRACKING_INTERVAL_MS && tracker) {
+          const isLiveStream = Boolean(video.srcObject);
+          const hasNewFrame = isLiveStream || lastVideoTime !== video.currentTime;
+          if (hasNewFrame && now - lastFrameAt >= TRACKING_INTERVAL_MS && tracker) {
             lastVideoTime = video.currentTime;
             lastFrameAt = now;
             const scale = Math.min(1, TRACKING_LONG_EDGE / Math.max(video.videoWidth, video.videoHeight));
@@ -122,7 +125,9 @@ function useVideoLandmarks<T>(
             if (input.width !== width) input.width = width;
             if (input.height !== height) input.height = height;
             inputContext.drawImage(video, 0, 0, width, height);
-            const result = tracker.detectForVideo(input, now);
+            const ts = Math.max(lastTimestampMs + 1, Math.round(now));
+            lastTimestampMs = ts;
+            const result = tracker.detectForVideo(input, ts);
             sample.current = { result, aspect: width / height, time: now };
             present = processResult.current(result);
           } else if (now - lastFrameAt > MAX_LANDMARK_AGE_MS) {

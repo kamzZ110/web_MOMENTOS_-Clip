@@ -132,16 +132,18 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
         {realtimeState.lastError && (
           <div
             className="clean-card surface-light"
+            role="alert"
             style={{
-              background: '#FCEEF3',
-              borderColor: '#C93B6B',
+              background: '#FEF2F2',
+              borderColor: '#DC2626',
+              color: '#DC2626',
               marginBottom: 20,
               padding: '12px 18px',
               fontSize: '0.88rem',
-              fontWeight: 600,
+              fontWeight: 700,
             }}
           >
-            ⚠️ {realtimeState.lastError}
+            <span style={{ color: '#DC2626' }}>⚠️ {realtimeState.lastError}</span>
           </div>
         )}
 

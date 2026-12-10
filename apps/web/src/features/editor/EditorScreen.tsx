@@ -186,6 +186,14 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   };
 
   const stripRef = useRef<HTMLDivElement | null>(null);
+  const [dragDraft, setDragDraft] = useState<{
+    instanceId: string;
+    patch: Partial<Pick<PlacedSticker, 'xPct' | 'yPct' | 'scale' | 'rotation'>>;
+  } | null>(null);
+  const dragDraftRef = useRef<{
+    instanceId: string;
+    patch: Partial<Pick<PlacedSticker, 'xPct' | 'yPct' | 'scale' | 'rotation'>>;
+  } | null>(null);
   const dragStateRef = useRef<{
     mode: 'move' | 'resize' | 'rotate';
     instanceId: string;
@@ -231,7 +239,13 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     : stripTint;
   const isDarkPaper = effectiveBg === '#18181B' || isFilm35mm;
 
-  const selectedPlaced = placedStickers.find(
+  const renderedPlacedStickers = dragDraft
+    ? placedStickers.map((ps) =>
+        ps.instanceId === dragDraft.instanceId ? { ...ps, ...dragDraft.patch } : ps
+      )
+    : placedStickers;
+
+  const selectedPlaced = renderedPlacedStickers.find(
     (ps) => ps.instanceId === selectedStickerId
   );
 
@@ -242,13 +256,14 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       const box = stripRef.current;
       if (!drag || !box) return;
 
+      let patch: Partial<Pick<PlacedSticker, 'xPct' | 'yPct' | 'scale' | 'rotation'>> | null = null;
       if (drag.mode === 'move') {
         const rect = box.getBoundingClientRect();
         const dxPct = ((ev.clientX - drag.startX) / rect.width) * 100;
         const dyPct = ((ev.clientY - drag.startY) / rect.height) * 100;
-        const nextX = Math.max(6, Math.min(94, Math.round(drag.origXPct + dxPct)));
-        const nextY = Math.max(5, Math.min(95, Math.round(drag.origYPct + dyPct)));
-        onUpdatePlacedSticker(drag.instanceId, { xPct: nextX, yPct: nextY });
+        const nextX = Math.max(6, Math.min(94, Number((drag.origXPct + dxPct).toFixed(1))));
+        const nextY = Math.max(5, Math.min(95, Number((drag.origYPct + dyPct).toFixed(1))));
+        patch = { xPct: nextX, yPct: nextY };
       } else if (drag.mode === 'resize') {
         const dx = (ev.clientX - drag.startX) * (drag.cornerSignX ?? 1);
         const dy = (ev.clientY - drag.startY) * (drag.cornerSignY ?? 1);
@@ -257,26 +272,40 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           0.5,
           Math.min(2.4, Number((drag.origScale + deltaScale).toFixed(2)))
         );
-        onUpdatePlacedSticker(drag.instanceId, { scale: nextScale });
+        patch = { scale: nextScale };
       } else if (drag.mode === 'rotate') {
         const dx = ev.clientX - drag.startX;
         const nextRot = Math.max(
           -180,
           Math.min(180, Math.round(drag.origRotation + dx * 1.2))
         );
-        onUpdatePlacedSticker(drag.instanceId, { rotation: nextRot });
+        patch = { rotation: nextRot };
+      }
+
+      if (patch) {
+        const nextDraft = { instanceId: drag.instanceId, patch };
+        dragDraftRef.current = nextDraft;
+        setDragDraft(nextDraft);
       }
     };
 
     const handlePointerUp = () => {
+      const committed = dragDraftRef.current;
       dragStateRef.current = null;
+      dragDraftRef.current = null;
+      setDragDraft(null);
+      if (committed) {
+        onUpdatePlacedSticker(committed.instanceId, committed.patch);
+      }
     };
 
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
     };
   }, [onUpdatePlacedSticker]);
 
@@ -757,7 +786,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
               )}
 
               {/* FREEFORM CANVA-STYLE PLACED STICKERS OVERLAY */}
-              {placedStickers.map((ps) => {
+              {renderedPlacedStickers.map((ps) => {
                 const isSelected = ps.instanceId === selectedStickerId;
                 const isTapeOrStamp = ps.category === 'tape' || ps.category === 'stamp';
                 const invScale = Number((1 / Math.max(0.5, ps.scale)).toFixed(3));
@@ -792,6 +821,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                       transform: `translate(-50%, -50%) rotate(${ps.rotation}deg) scale(${ps.scale})`,
                       zIndex: isSelected ? 40 : 25,
                       cursor: isPaused ? 'not-allowed' : 'grab',
+                      touchAction: 'none',
+                      userSelect: 'none',
                       padding: isSelected ? '6px 8px' : 2,
                       border: isSelected ? '1.5px dashed #BC4374' : '1.5px solid transparent',
                       borderRadius: 8,

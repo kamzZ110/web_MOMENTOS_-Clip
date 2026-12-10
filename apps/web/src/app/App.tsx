@@ -320,6 +320,13 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
             setPlacedStickers(next.snapshot.editorState.placedStickers);
           }
         }
+      } else if (currentRoom.current !== null) {
+        currentRoom.current = null;
+        setRoomState('connected');
+        showScreen('room');
+        if (window.location.pathname !== '/booth/' || window.location.search) {
+          window.history.replaceState({ screen: 'room' }, '', '/booth/');
+        }
       }
     });
   }, []);

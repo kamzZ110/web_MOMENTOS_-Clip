@@ -436,6 +436,16 @@ class MomentosRealtimeClient {
     window.clearTimeout(this.countdownTimer);
     this.microphoneTrack?.stop();
     this.microphoneTrack = null;
+    if (this.state.role === 'host' && this.state.snapshot && this.bc) {
+      this.broadcastLocalSnapshot({
+        ...this.state.snapshot,
+        version: this.state.snapshot.version + 1,
+        phase: 'ended',
+        connectionState: 'error',
+        countdown: null,
+        editorState: { ...this.state.snapshot.editorState, pausedByDisconnect: true },
+      });
+    }
     this.bc?.close();
     this.bc = null;
     this.turnServer = null;
@@ -1341,6 +1351,28 @@ class MomentosRealtimeClient {
         break;
       }
       case 'room:snapshot': {
+        if (msg.snapshot.phase === 'ended') {
+          window.clearTimeout(this.countdownTimer);
+          this.microphoneTrack?.stop();
+          this.microphoneTrack = null;
+          this.cleanupWebRtc();
+          this.saveSession(null);
+          this.patchState({
+            role: null,
+            participantId: null,
+            rejoinToken: null,
+            snapshot: null,
+            lastScheduledCountdown: null,
+            webrtcState: 'idle',
+            turnAvailable: false,
+            forceTurnRelay: false,
+            remoteStream: null,
+            remoteAudioStream: null,
+            dataChannelOpen: false,
+            lastError: 'Sesi telah berakhir karena Host keluar dari room.',
+          });
+          break;
+        }
         const guestWasConnected = this.state.snapshot?.participants.some(p => p.role === 'guest' && p.connected);
         this.patchState({
           snapshot: this.mergeMedia(msg.snapshot),
@@ -1378,7 +1410,7 @@ class MomentosRealtimeClient {
       }
       case 'room:error': {
         this.patchState({
-          lastError: `[${msg.errorCode}] ${msg.message}`,
+          lastError: msg.message,
         });
         break;
       }
@@ -1397,35 +1429,50 @@ class MomentosRealtimeClient {
       const code = String(data.code ?? '');
       if (code !== this.state.snapshot.code || this.state.snapshot.mode !== 'duo') return;
 
-      if (this.state.snapshot.participants.length >= 2) {
+      const existingGuest = this.state.snapshot.participants.find((p) => p.role === 'guest');
+      if (existingGuest?.connected || (!existingGuest && this.state.snapshot.participants.length >= 2)) {
         this.bc?.postMessage({
           type: 'bc:error',
           code,
-          message: '[ROOM_FULL] Room penuh (maksimal 2 peserta: 1 Host + 1 Guest).',
+          message: 'Room penuh (maksimal 2 peserta: 1 Host + 1 Guest).',
         });
         return;
       }
 
       const now = Date.now();
-      const guestId = `guest-${now}`;
+      const guestId = existingGuest?.participantId ?? `guest-${now}`;
       const guestToken = `tok-guest-${now}`;
+      const participants = existingGuest
+        ? this.state.snapshot.participants.map((p) =>
+            p.role === 'guest'
+              ? {
+                  ...p,
+                  displayName: String(data.displayName || p.displayName || 'Guest'),
+                  connected: true,
+                  ready: false,
+                  lastSeenAt: now,
+                  rejoinExpiresAt: null,
+                }
+              : p
+          )
+        : [
+            ...this.state.snapshot.participants,
+            {
+              participantId: guestId,
+              role: 'guest' as const,
+              displayName: String(data.displayName || 'Guest'),
+              connected: true,
+              ready: false,
+              lastSeenAt: now,
+              rejoinExpiresAt: null,
+            },
+          ];
       const updated: AuthoritativeRoomSnapshot = {
         ...this.state.snapshot,
         version: this.state.snapshot.version + 1,
         connectionState: 'connected',
         phase: 'setup',
-        participants: [
-          ...this.state.snapshot.participants,
-          {
-            participantId: guestId,
-            role: 'guest',
-            displayName: String(data.displayName || 'Guest'),
-            connected: true,
-            ready: false,
-            lastSeenAt: now,
-            rejoinExpiresAt: null,
-          },
-        ],
+        participants,
       };
 
       this.patchState({ snapshot: updated, lastError: null });
@@ -1459,6 +1506,25 @@ class MomentosRealtimeClient {
     } else if (data.type === 'bc:snapshot' && this.state.snapshot) {
       const incoming = data.snapshot as AuthoritativeRoomSnapshot;
       if (incoming.code === this.state.snapshot.code) {
+        if (incoming.phase === 'ended') {
+          this.cleanupWebRtc();
+          this.bc?.close();
+          this.bc = null;
+          this.saveSession(null);
+          this.patchState({
+            role: null,
+            participantId: null,
+            rejoinToken: null,
+            snapshot: null,
+            lastScheduledCountdown: null,
+            webrtcState: 'idle',
+            remoteStream: null,
+            remoteAudioStream: null,
+            dataChannelOpen: false,
+            lastError: 'Sesi telah berakhir karena Host keluar dari room.',
+          });
+          return;
+        }
         this.patchState({ snapshot: this.mergeMedia(incoming), lastError: null });
       }
     } else if (data.type === 'bc:countdown' && this.state.snapshot) {

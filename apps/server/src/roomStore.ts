@@ -269,7 +269,41 @@ export class RoomStore {
     }
 
     if (room.mode !== 'duo') return { ok: false, errorCode: 'ROOM_NOT_FOUND', message: 'Room Duo tidak ditemukan.' };
-    if (room.guestAdmitted || room.participants.length >= MAX_PARTICIPANTS) {
+
+    const existingGuest = room.participants.find((p) => p.role === 'guest');
+    if (existingGuest) {
+      if (existingGuest.connected) {
+        return {
+          ok: false,
+          errorCode: 'ROOM_FULL',
+          message: 'Room penuh (maksimal 2 peserta: 1 Host + 1 Guest).',
+        };
+      }
+      const rejoinToken = randomUUID();
+      existingGuest.displayName = displayName?.trim() || existingGuest.displayName || 'Guest';
+      existingGuest.connected = true;
+      existingGuest.ready = false;
+      existingGuest.lastSeenAt = now;
+      existingGuest.rejoinExpiresAt = null;
+      existingGuest.rejoinToken = rejoinToken;
+      room.participants.forEach((p) => { p.ready = false; });
+      if (room.countdown) {
+        room.countdown = null;
+        room.phase = 'setup';
+      }
+      room.version += 1;
+      this.recomputeConnectionState(room, now);
+      return {
+        ok: true,
+        code,
+        participantId: existingGuest.participantId,
+        role: 'guest',
+        rejoinToken,
+        snapshot: this.toPublicSnapshot(room),
+      };
+    }
+
+    if (room.participants.length >= MAX_PARTICIPANTS) {
       return {
         ok: false,
         errorCode: 'ROOM_FULL',
@@ -389,6 +423,15 @@ export class RoomStore {
     target.connected = false;
     target.ready = false;
     target.lastSeenAt = now;
+    if (room.mode === 'duo' && target.role === 'host') {
+      target.rejoinExpiresAt = null;
+      room.countdown = null;
+      room.phase = 'ended';
+      room.connectionState = 'error';
+      room.editorState.pausedByDisconnect = true;
+      room.version += 1;
+      return this.toPublicSnapshot(room);
+    }
     target.rejoinExpiresAt = now + REJOIN_WINDOW_MS;
     if (room.phase === 'countdown') {
       room.countdown = null;
@@ -878,6 +921,7 @@ export class RoomStore {
       const guest = room.participants.find((p) => p.role === 'guest');
       if (guest && !guest.connected && guest.rejoinExpiresAt && now > guest.rejoinExpiresAt) {
         room.participants = room.participants.filter((p) => p.role !== 'guest');
+        room.guestAdmitted = false;
         room.version += 1;
         this.recomputeConnectionState(room, now);
       }
