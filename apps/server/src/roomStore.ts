@@ -50,7 +50,6 @@ interface InternalRoom {
   layout: TemplateLayoutId;
   retakesRemaining: number;
   participants: InternalParticipant[];
-  guestAdmitted?: boolean;
   receivedRoles: Set<ParticipantRole>;
   countdown: ScheduledCountdown | null;
   retakePrompt: RetakePromptState | null;
@@ -324,7 +323,6 @@ export class RoomStore {
       rejoinToken,
     };
 
-    room.guestAdmitted = true;
     room.participants.push(guest);
     room.version += 1;
     this.recomputeConnectionState(room, now);
@@ -921,7 +919,6 @@ export class RoomStore {
       const guest = room.participants.find((p) => p.role === 'guest');
       if (guest && !guest.connected && guest.rejoinExpiresAt && now > guest.rejoinExpiresAt) {
         room.participants = room.participants.filter((p) => p.role !== 'guest');
-        room.guestAdmitted = false;
         room.version += 1;
         this.recomputeConnectionState(room, now);
       }

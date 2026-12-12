@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type {
   BoothMode,
   CapturedFrame,
@@ -50,17 +50,17 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
   const [format, setFormat] = useState<ExportFormat>('png');
   const [status, setStatus] = useState<ExportStatus>('idle');
   const [previewDataUrl, setPreviewDataUrl] = useState<string>('');
+  const previewReadyRef = useRef(false);
 
   const visibleFrames = frames.slice(0, takeCount);
-  const activeStickers = stickers.filter((s) => s.active);
+  const shownStickers = placedStickers.length > 0 ? placedStickers : stickers.filter((s) => s.active);
 
   const exportFilename = handFrameSession
     ? `momentos-handframe-${handFrameSession.editorLayout}.${format}`
     : `momentos-${mode}-${layout}.${format}`;
 
-  useEffect(() => {
-    let active = true;
-    const renderTask = handFrameSession
+  const renderComposite = () =>
+    handFrameSession
       ? renderHandFrameCompositeDataUrl({
           session: handFrameSession,
           frames: visibleFrames,
@@ -84,9 +84,15 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
           format,
         });
 
-    renderTask
+  useEffect(() => {
+    let active = true;
+    previewReadyRef.current = false;
+    renderComposite()
       .then((url) => {
-        if (active) setPreviewDataUrl(url);
+        if (active) {
+          previewReadyRef.current = true;
+          setPreviewDataUrl(url);
+        }
       })
       .catch(() => {
         // Keep previous preview if transient
@@ -98,31 +104,15 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
   }, [mode, takeCount, frames, layout, selectedFilter, stripTint, caption, stickers, placedStickers, format, handFrameSession]);
 
   const handleRealDownload = async () => {
+    if (previewReadyRef.current && previewDataUrl) {
+      triggerFileDownload(previewDataUrl, exportFilename);
+      setStatus('success');
+      return;
+    }
     setStatus('rendering');
     try {
-      const url = handFrameSession
-        ? await renderHandFrameCompositeDataUrl({
-            session: handFrameSession,
-            frames: visibleFrames,
-            layout,
-            stripTint,
-            selectedFilter,
-            caption,
-            stickers,
-            placedStickers,
-            format,
-          })
-        : await renderClassicCompositeDataUrl({
-            mode,
-            frames: visibleFrames,
-            layout,
-            stripTint,
-            selectedFilter,
-            caption,
-            stickers,
-            placedStickers,
-            format,
-          });
+      const url = await renderComposite();
+      previewReadyRef.current = true;
       setPreviewDataUrl(url);
       triggerFileDownload(url, exportFilename);
       setStatus('success');
@@ -183,9 +173,9 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
               />
             )}
 
-            {activeStickers.length > 0 && (
+            {shownStickers.length > 0 && (
               <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#52525B' }}>
-                Stiker terpasang: {activeStickers.map((s) => s.emoji).join(' ')}
+                Stiker terpasang: {shownStickers.map((s) => s.emoji).join(' ')}
               </div>
             )}
 

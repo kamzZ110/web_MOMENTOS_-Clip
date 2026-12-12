@@ -2,4 +2,6 @@
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
+
+/booth/*
   X-Robots-Tag: noindex

@@ -252,8 +252,35 @@ export const CAMERA_ACCESSORY_IDS = [
   'none', 'santa-hat', 'cat-ears', 'star-glasses', 'clown-nose',
   'clear-glasses', 'oval-sunglasses', 'knit-beanie', 'hair-bow',
   'floating-love', 'star-sparkle',
+  'bunny-ears', 'heart-glasses', 'pixel-shades', 'cheek-blush',
+  'daisy-crown', 'bear-ears', 'kawaii-bandaid', 'y2k-headphones',
+  'angel-halo', 'devil-horns',
 ] as const;
 export type CameraAccessoryId = (typeof CAMERA_ACCESSORY_IDS)[number];
+
+export const CAMERA_ACCESSORY_LABELS: Record<CameraAccessoryId, string> = {
+  none: 'Tanpa Aksesori',
+  'santa-hat': 'Topi Natal',
+  'cat-ears': 'Telinga Kucing',
+  'star-glasses': 'Kacamata Bintang',
+  'clown-nose': 'Hidung Badut',
+  'clear-glasses': 'Kacamata Bening',
+  'oval-sunglasses': 'Kacamata Hitam Oval',
+  'knit-beanie': 'Kupluk Rajut',
+  'hair-bow': 'Pita Rambut',
+  'floating-love': 'Love Melayang',
+  'star-sparkle': 'Kilau Bintang',
+  'bunny-ears': 'Floppy Bunny Ears',
+  'heart-glasses': 'Heart Tint Glasses',
+  'pixel-shades': 'Pixel 8-Bit Shades',
+  'cheek-blush': 'Soft Blush & Freckles',
+  'daisy-crown': 'Daisy Flower Crown',
+  'bear-ears': 'Plush Bear Ears',
+  'kawaii-bandaid': 'Kawaii Band-Aid',
+  'y2k-headphones': 'Y2K Headphones',
+  'angel-halo': 'Glowing Angel Halo',
+  'devil-horns': 'Mini Devil Horns',
+};
 
 export function isCameraAccessoryId(value: unknown): value is CameraAccessoryId {
   return CAMERA_ACCESSORY_IDS.some((id) => id === value);

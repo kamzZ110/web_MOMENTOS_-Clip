@@ -432,10 +432,32 @@ class MomentosRealtimeClient {
     }
   }
 
-  public leaveRoom(): void {
+  private resetRoomSession(lastError: string | null = null): void {
     window.clearTimeout(this.countdownTimer);
     this.microphoneTrack?.stop();
     this.microphoneTrack = null;
+    this.bc?.close();
+    this.bc = null;
+    this.turnServer = null;
+    this.cleanupWebRtc();
+    this.saveSession(null);
+    this.patchState({
+      role: null,
+      participantId: null,
+      rejoinToken: null,
+      snapshot: null,
+      lastError,
+      lastScheduledCountdown: null,
+      webrtcState: 'idle',
+      turnAvailable: false,
+      forceTurnRelay: false,
+      remoteStream: null,
+      remoteAudioStream: null,
+      dataChannelOpen: false,
+    });
+  }
+
+  public leaveRoom(): void {
     if (this.state.role === 'host' && this.state.snapshot && this.bc) {
       this.broadcastLocalSnapshot({
         ...this.state.snapshot,
@@ -446,26 +468,8 @@ class MomentosRealtimeClient {
         editorState: { ...this.state.snapshot.editorState, pausedByDisconnect: true },
       });
     }
-    this.bc?.close();
-    this.bc = null;
-    this.turnServer = null;
     this.sendWs({ type: 'room:leave' });
-    this.cleanupWebRtc();
-    this.saveSession(null);
-    this.patchState({
-      role: null,
-      participantId: null,
-      rejoinToken: null,
-      snapshot: null,
-      lastError: null,
-      lastScheduledCountdown: null,
-      webrtcState: 'idle',
-      turnAvailable: false,
-      forceTurnRelay: false,
-      remoteStream: null,
-      remoteAudioStream: null,
-      dataChannelOpen: false,
-    });
+    this.resetRoomSession(null);
   }
 
   public syncConfig(patch: {
@@ -934,7 +938,7 @@ class MomentosRealtimeClient {
 
   private sendPeerFrame(role: ParticipantRole, frameIndex: number, attemptId: string, dataUrl: string): boolean {
     const channel = this.dc;
-    if (!channel || channel.readyState !== 'open') return false;
+    if (!channel || channel.readyState !== 'open' || channel.bufferedAmount > 512 * 1024) return false;
     try {
       const transferId = `${role}-${frameIndex}-${Date.now()}`;
       const totalChunks = Math.ceil(dataUrl.length / CHUNK_SIZE);
@@ -1352,25 +1356,7 @@ class MomentosRealtimeClient {
       }
       case 'room:snapshot': {
         if (msg.snapshot.phase === 'ended') {
-          window.clearTimeout(this.countdownTimer);
-          this.microphoneTrack?.stop();
-          this.microphoneTrack = null;
-          this.cleanupWebRtc();
-          this.saveSession(null);
-          this.patchState({
-            role: null,
-            participantId: null,
-            rejoinToken: null,
-            snapshot: null,
-            lastScheduledCountdown: null,
-            webrtcState: 'idle',
-            turnAvailable: false,
-            forceTurnRelay: false,
-            remoteStream: null,
-            remoteAudioStream: null,
-            dataChannelOpen: false,
-            lastError: 'Sesi telah berakhir karena Host keluar dari room.',
-          });
+          this.resetRoomSession('Sesi telah berakhir karena Host keluar dari room.');
           break;
         }
         const guestWasConnected = this.state.snapshot?.participants.some(p => p.role === 'guest' && p.connected);
@@ -1507,22 +1493,7 @@ class MomentosRealtimeClient {
       const incoming = data.snapshot as AuthoritativeRoomSnapshot;
       if (incoming.code === this.state.snapshot.code) {
         if (incoming.phase === 'ended') {
-          this.cleanupWebRtc();
-          this.bc?.close();
-          this.bc = null;
-          this.saveSession(null);
-          this.patchState({
-            role: null,
-            participantId: null,
-            rejoinToken: null,
-            snapshot: null,
-            lastScheduledCountdown: null,
-            webrtcState: 'idle',
-            remoteStream: null,
-            remoteAudioStream: null,
-            dataChannelOpen: false,
-            lastError: 'Sesi telah berakhir karena Host keluar dari room.',
-          });
+          this.resetRoomSession('Sesi telah berakhir karena Host keluar dari room.');
           return;
         }
         this.patchState({ snapshot: this.mergeMedia(incoming), lastError: null });

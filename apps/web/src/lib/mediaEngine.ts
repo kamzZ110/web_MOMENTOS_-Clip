@@ -17,12 +17,24 @@ import { drawLiveGestureEffect, type GestureVisual } from '../features/flipbook/
 import { placeStyledFrame, renderStyledCropCanvas } from '../features/handframe/handFrameEffects';
 
 export const FLIPBOOK_FRAME_WIDTH = 640;
-export const FLIPBOOK_FRAME_HEIGHT = 360;
+export const FLIPBOOK_FRAME_HEIGHT = 480;
 export const CLASSIC_FRAME_WIDTH = 960;
-export const CLASSIC_FRAME_HEIGHT = 540;
+export const CLASSIC_FRAME_HEIGHT = 720;
+
+export function classicFrameSize(mode: BoothMode) {
+  return {
+    width: CLASSIC_FRAME_WIDTH,
+    height: mode === 'duo' ? 640 : CLASSIC_FRAME_HEIGHT,
+  };
+}
 
 interface ClassicPhotoEffects {
-  accessory?: { id: CameraAccessoryId; face: FaceAnchors | null; timeMs: number };
+  accessory?: {
+    id: CameraAccessoryId;
+    face: FaceAnchors | readonly FaceAnchors[] | null;
+    timeMs: number;
+    reducedMotion?: boolean;
+  };
 }
 
 export async function listVideoInputDevices(): Promise<MediaDeviceInfo[]> {
@@ -209,9 +221,9 @@ export async function renderClassicCompositeDataUrl(params: {
   const sidePad = isFilm ? 74 : isGridOrScrapbook ? 56 : isPolaroid ? 48 : 38;
   const gap = isGridOrScrapbook ? 30 : isPolaroid ? 28 : 20;
   const slotW = (canvasWidth - sidePad * 2 - gap * (cols - 1)) / cols;
-  const slotH = isGridOrScrapbook || isPolaroid
-    ? Math.round((slotW * 3) / 4)
-    : Math.round((slotW * 2) / 3);
+  const slotH = mode === 'duo'
+    ? Math.round((slotW * 2) / 3)
+    : Math.round((slotW * 3) / 4);
 
   const startY = isScrapbook ? 148 : 96;
   const footerSpace = isTicket ? 150 : isPolaroid ? 160 : 124;
@@ -754,7 +766,10 @@ export async function renderHandFrameCompositeDataUrl(params: {
   return canvas.toDataURL(mime, format === 'jpg' ? 0.92 : 1);
 }
 
-interface FlipbookFrameAccessory { id: CameraAccessoryId; face: FaceAnchors | null }
+interface FlipbookFrameAccessory {
+  id: CameraAccessoryId;
+  face: FaceAnchors | readonly FaceAnchors[] | null;
+}
 
 export function drawFlipbookRecordingOverlay(
   ctx: CanvasRenderingContext2D,
@@ -909,7 +924,17 @@ export function drawClassicPhotoEffects(
 ) {
   const { accessory } = effects;
   if (accessory && video) {
-    drawTrackedCameraAccessory(ctx, accessory.id, accessory.face, video.videoWidth, video.videoHeight, box, mirror, accessory.timeMs);
+    drawTrackedCameraAccessory(
+      ctx,
+      accessory.id,
+      accessory.face,
+      video.videoWidth,
+      video.videoHeight,
+      box,
+      mirror,
+      accessory.timeMs,
+      Boolean(accessory.reducedMotion),
+    );
   }
 }
 
@@ -924,7 +949,12 @@ export function captureFlipbookFrameDataUrl(options: {
   overlayId: FlipbookEffectOverlayId;
   mirror?: boolean;
   localOnRight?: boolean;
-  accessories?: { local: FlipbookFrameAccessory; remote: FlipbookFrameAccessory; timeMs: number };
+  accessories?: {
+    local: FlipbookFrameAccessory;
+    remote: FlipbookFrameAccessory;
+    timeMs: number;
+    reducedMotion?: boolean;
+  };
   gesture?: GestureVisual | null;
   targetCanvas?: HTMLCanvasElement;
   compact?: boolean;
@@ -979,8 +1009,17 @@ export function captureFlipbookFrameDataUrl(options: {
     ctx.drawImage(vid, crop.x, crop.y, crop.width, crop.height, 0, 0, bw, bh);
     ctx.restore();
     if (accessory && accessories) {
-      drawTrackedCameraAccessory(ctx, accessory.id, accessory.face,
-        vid.videoWidth, vid.videoHeight, box, isMirror, accessories.timeMs);
+      drawTrackedCameraAccessory(
+        ctx,
+        accessory.id,
+        accessory.face,
+        vid.videoWidth,
+        vid.videoHeight,
+        box,
+        isMirror,
+        accessories.timeMs,
+        Boolean(accessories.reducedMotion),
+      );
     }
   };
 

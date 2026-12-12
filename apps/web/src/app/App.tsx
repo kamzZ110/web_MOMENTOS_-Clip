@@ -334,8 +334,8 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
   const startFresh = (nextMode: BoothMode) => {
     lastPrintedPhotos.current = [];
     studioAccess.current = { modeChosen: true, cameraOpened: false, resultsReady: false };
-    if (realtimeClient.getState().snapshot) realtimeClient.leaveRoom();
     currentRoom.current = null;
+    if (realtimeClient.getState().snapshot) realtimeClient.leaveRoom();
     setMode(nextMode);
     setFrames(INITIAL_FRAMES);
     setCameraPose(0);

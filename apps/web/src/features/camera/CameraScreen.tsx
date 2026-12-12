@@ -15,8 +15,7 @@ import {
 } from '@momentos/shared';
 import {
   captureVideoFrameToDataUrl,
-  CLASSIC_FRAME_HEIGHT,
-  CLASSIC_FRAME_WIDTH,
+  classicFrameSize,
   createSimulatedPoseDataUrl,
   drawClassicPhotoEffects,
   getCssFilterById,
@@ -29,6 +28,7 @@ import {
   type RealtimeClientState,
 } from '../../lib/realtimeClient';
 import { flipbookCameraBoxes, hasCameraFrame } from '../../lib/cameraAccessories';
+import { prefersReducedMotion } from '../../lib/trackingFilters';
 import { CameraChoice } from '../flipbook/CameraChoice';
 import { CameraAccessoryRail } from '../flipbook/CameraAccessoryPanel';
 import { DuoVoiceControls } from '../../components/DuoVoiceControls';
@@ -107,6 +107,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
 
   const activeFilterCss = getCssFilterById(selectedFilter);
   const isDuo = mode === 'duo';
+  const frameSize = classicFrameSize(mode);
   const activeRole = isDuo ? realtimeState?.role ?? 'host' : 'host';
   const remoteRole = activeRole === 'guest' ? 'host' : 'guest';
   const liveSnapshot = realtimeState?.snapshot;
@@ -161,7 +162,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
       try {
         setCameraError(null);
         stopCameraStream(streamRef.current);
-        const stream = await startCameraStream(selectedDeviceId || undefined, { width: 1280, height: 720 });
+        const stream = await startCameraStream(selectedDeviceId || undefined);
         if (!active) {
           stopCameraStream(stream);
           return;
@@ -208,17 +209,18 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     if (!showCameraEffects) return;
     const ctx = effectsCanvasRef.current?.getContext('2d');
     if (!ctx) return;
-    const boxes = flipbookCameraBoxes(CLASSIC_FRAME_WIDTH, CLASSIC_FRAME_HEIGHT, mode, isDuo && activeRole === 'guest');
+    const boxes = flipbookCameraBoxes(frameSize.width, frameSize.height, mode, isDuo && activeRole === 'guest');
+    const reduced = prefersReducedMotion();
     let frame = 0;
     const draw = (timeMs: number) => {
-      ctx.clearRect(0, 0, CLASSIC_FRAME_WIDTH, CLASSIC_FRAME_HEIGHT);
+      ctx.clearRect(0, 0, frameSize.width, frameSize.height);
       const local = videoRef.current;
       const remote = remoteVideoRef.current;
       drawClassicPhotoEffects(ctx, boxes.local, {
-        accessory: { id: localAccessory, face: localTracking.face.current, timeMs } }, hasCameraFrame(local) ? local : undefined, mirror);
+        accessory: { id: localAccessory, face: localTracking.getFaces(timeMs), timeMs, reducedMotion: reduced } }, hasCameraFrame(local) ? local : undefined, mirror);
       if (boxes.remote && (remoteStream || !syncedRemotePhoto)) {
         drawClassicPhotoEffects(ctx, boxes.remote, {
-          accessory: { id: remoteAccessory, face: remoteTracking.face.current, timeMs } }, hasCameraFrame(remote) ? remote : undefined);
+          accessory: { id: remoteAccessory, face: remoteTracking.getFaces(timeMs), timeMs, reducedMotion: reduced } }, hasCameraFrame(remote) ? remote : undefined);
       }
       if ((canTrack && localAccessory !== 'none') || (remoteStream && remoteAccessory !== 'none')) {
         frame = window.requestAnimationFrame(draw);
@@ -226,31 +228,38 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     };
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [showCameraEffects, canTrack, mode, isDuo, activeRole, currentShot, localAccessory, remoteAccessory,
-    localTracking.face, remoteTracking.face, mirror, remoteStream, syncedRemotePhoto]);
+  }, [showCameraEffects, canTrack, mode, isDuo, frameSize.width, frameSize.height, activeRole, currentShot, localAccessory, remoteAccessory,
+    localTracking.getFaces, remoteTracking.getFaces, mirror, remoteStream, syncedRemotePhoto]);
 
   const [captureError, setCaptureError] = useState<string | null>(null);
 
   const performSnapAtIndex = (slotIdx: number) => {
     const targetFrame = frames[slotIdx];
-    const width = isDuo ? CLASSIC_FRAME_WIDTH / 2 : CLASSIC_FRAME_WIDTH;
-    const height = CLASSIC_FRAME_HEIGHT;
+    const width = isDuo ? frameSize.width / 2 : frameSize.width;
+    const height = frameSize.height;
     let dataUrl = '';
 
     if (!useSimulation && hasCameraFrame(videoRef.current)) {
+      const snapNow = performance.now();
       dataUrl = captureVideoFrameToDataUrl(videoRef.current, {
         mirror,
-        cssFilter: activeFilterCss,
         width,
         height,
-        effects: { accessory: { id: localAccessory, face: localTracking.face.current, timeMs: performance.now() } },
+        effects: {
+          accessory: {
+            id: localAccessory,
+            face: localTracking.getFaces(snapNow),
+            timeMs: snapNow,
+            reducedMotion: prefersReducedMotion(),
+          },
+        },
       });
     } else if (useSimulation && targetFrame) {
       dataUrl = createSimulatedPoseDataUrl(
         activeRole === 'guest' ? targetFrame.guestPose : targetFrame.hostPose,
         `${targetFrame.label} (${activeRole.toUpperCase()})`,
         activeRole === 'guest' ? '#EBF4FD' : targetFrame.accentBg,
-        activeFilterCss,
+        'none',
         width,
         height,
       );
@@ -377,7 +386,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     .filter((f) => Boolean(f.imageDataUrl)).length;
 
   return (
-    <div className="page-stack" style={{ maxWidth: 1440, margin: '0 auto' }}>
+    <div className="page-stack" style={{ maxWidth: 1080, margin: '0 auto' }}>
       <section>
         <ClassicProgress current="camera" onSelect={onNavigate} disabled={busy} canOpenResults={canOpenResults} />
 
@@ -498,7 +507,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
               {/* Centered Rounded Viewfinder */}
               <div
                 className="classic-camera-viewfinder" data-duo={isDuo}
-                style={{ aspectRatio: CLASSIC_FRAME_WIDTH + ' / ' + CLASSIC_FRAME_HEIGHT }}
+                style={{ aspectRatio: frameSize.width + ' / ' + frameSize.height }}
               >
                 {flashActive && (
                   <div
@@ -686,7 +695,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                 {isDuo && <span className="camera-duo-divider" aria-hidden="true" />}
                 {showCameraEffects && (
                   <canvas ref={effectsCanvasRef} className="flipbook-preview-effects"
-                    width={CLASSIC_FRAME_WIDTH} height={CLASSIC_FRAME_HEIGHT} aria-hidden="true" />
+                    width={frameSize.width} height={frameSize.height} aria-hidden="true" />
                 )}
 
               </div>
@@ -872,7 +881,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                     title={`Pilih slot Pose #${idx + 1}`}
                   >
                     {mode === 'duo' && fr.imageDataUrl && fr.guestImageDataUrl ? (
-                      <div style={{ display: 'flex', width: '100%', height: '100%' }}>
+                      <div style={{ display: 'flex', width: '100%', height: '100%', filter: activeFilterCss }}>
                         <img
                           src={fr.imageDataUrl}
                           alt={`${fr.label} Host`}
@@ -888,7 +897,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                       <img
                         src={fr.imageDataUrl}
                         alt={fr.label}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', filter: activeFilterCss }}
                       />
                     ) : (
                       <span
@@ -904,7 +913,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                   </button>
                 ))}
               </div>
-              {myPhoto && !busy && <figure className="pose-review"><img src={myPhoto} alt={'Hasil pose ' + (currentShot + 1)} /><figcaption>Hasil pose {currentShot + 1}</figcaption></figure>}
+              {myPhoto && !busy && <figure className="pose-review"><img src={myPhoto} alt={'Hasil pose ' + (currentShot + 1)} style={{ filter: activeFilterCss }} /><figcaption>Hasil pose {currentShot + 1}</figcaption></figure>}
               {captureError && (
                 <p role="alert" style={{ color: isNight ? '#F87171' : '#DC2626', fontWeight: 700 }}>
                   {captureError}

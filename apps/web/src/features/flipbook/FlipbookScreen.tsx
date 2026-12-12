@@ -214,8 +214,8 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
     effect: recordingGesture, prepareEffect: secondPhase ? firstGesture : secondGesture, recording: isRecording, duo: isDuo, localIsGuest: guestOnThisDevice, mirror,
     localAccessory: localAccessory !== 'none', remoteAccessory: remoteAccessory !== 'none', retry: trackingRetry,
   });
-  const { face: localFace, status: localTracking } = gestureTracking.local;
-  const { face: remoteFace, status: remoteTracking } = gestureTracking.remote;
+  const { getFaces: getLocalFaces, status: localTracking } = gestureTracking.local;
+  const { getFaces: getRemoteFaces, status: remoteTracking } = gestureTracking.remote;
   const accessoryStatuses = [
     ...(localAccessory !== 'none' ? [localTracking] : []),
     ...(remoteAccessory !== 'none' ? [remoteTracking] : []),
@@ -224,8 +224,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
   const trackingUnavailable = accessoryStatuses.includes('unavailable');
   const waitingForCameras = !localPlaying || (isDuo && !remotePlaying);
   const accessorySetupBlocked = hasAccessories && (useSimulation || waitingForCameras || trackingLoading || trackingUnavailable);
-  const gestureSetupBlocked = !!recordingGesture &&
-    (useSimulation || gestureTracking.status === 'loading' || gestureTracking.status === 'unavailable');
+  const gestureSetupBlocked = !!recordingGesture && !useSimulation && gestureTracking.status === 'loading';
   const recordBlocked = accessorySetupBlocked || gestureSetupBlocked || (!useSimulation && waitingForCameras) ||
     (capturedFrames.length > 0 && retakesLeft <= 0);
   const gestureVisual = useRef(gestureTracking.getVisual);
@@ -345,17 +344,17 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
       ctx.clearRect(0, 0, CAPTURE_WIDTH, CAPTURE_HEIGHT);
       const local = videoRef.current;
       const remote = remoteVideoRef.current;
-      if (hasCameraFrame(local)) drawTrackedCameraAccessory(ctx, localAccessory, localFace.current,
-        local.videoWidth, local.videoHeight, boxes.local, mirror, now);
-      if (boxes.remote && hasCameraFrame(remote)) drawTrackedCameraAccessory(ctx, remoteAccessory, remoteFace.current,
-        remote.videoWidth, remote.videoHeight, boxes.remote, false, now);
+      if (hasCameraFrame(local)) drawTrackedCameraAccessory(ctx, localAccessory, getLocalFaces(now),
+        local.videoWidth, local.videoHeight, boxes.local, mirror, now, reducedMotion);
+      if (boxes.remote && hasCameraFrame(remote)) drawTrackedCameraAccessory(ctx, remoteAccessory, getRemoteFaces(now),
+        remote.videoWidth, remote.videoHeight, boxes.remote, false, now, reducedMotion);
       drawFlipbookRecordingOverlay(ctx, overlayId, overlayIndex, TOTAL_FRAMES, CAPTURE_WIDTH, CAPTURE_HEIGHT);
       drawLiveGestureEffect(ctx, gestureVisual.current(now), CAPTURE_WIDTH, CAPTURE_HEIGHT);
     };
     frame = window.requestAnimationFrame(paint);
     return () => window.cancelAnimationFrame(frame);
   }, [showPreviewEffects, trackAccessories, mode, guestOnThisDevice, localAccessory, remoteAccessory, mirror,
-    localFace, remoteFace, overlayId, recordingGesture, isRecording]);
+    getLocalFaces, getRemoteFaces, overlayId, recordingGesture, isRecording]);
 
   // Playback loop for Step 5 & Step 6
   useEffect(() => {
@@ -409,9 +408,10 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
           mirror,
           localOnRight: guestOnThisDevice,
           accessories: {
-            local: { id: localAccessory, face: localFace.current },
-            remote: { id: remoteAccessory, face: remoteFace.current },
+            local: { id: localAccessory, face: getLocalFaces(now) },
+            remote: { id: remoteAccessory, face: getRemoteFaces(now) },
             timeMs: now,
+            reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
           },
           gesture: gestureVisual.current(now),
           paperColor: activePreset.paperColor,
@@ -1365,7 +1365,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
         )}
 
         {/* =====================================================================
-            LANGKAH 4: TAKE FLIPBOOK (100 FRAME DALAM 5 DETIK · 20 FPS · 16:9)
+            LANGKAH 4: TAKE FLIPBOOK (100 FRAME DALAM 5 DETIK · 20 FPS · 4:3)
            ===================================================================== */}
         {step === 4 && (
           <div className="flipbook-camera-screen">
@@ -1500,6 +1500,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                 {/* The live viewport matches the recorded frame. */}
                 <div
                   className="flipbook-camera-viewport"
+                  data-duo={isDuo}
                   style={{
                     position: 'relative',
                     width: '100%',
@@ -1656,13 +1657,24 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                     <strong>{recordingGesture.name}</strong>
                     <span>{gestureInstructions(recordingGesture, isDuo)}</span>
                     <p role="status" className="text-muted">
-                      {useSimulation ? 'Efek gestur membutuhkan kamera aktif. Aktifkan kamera atau pilih Tanpa efek gestur.'
+                      {useSimulation ? 'Efek gestur membutuhkan kamera aktif. Aktifkan kamera atau picu manual.'
                         : waitingForCameras ? 'Menunggu kamera aktif…' : gestureStatusText(gestureTracking.status, gestureTracking.phase)}
                     </p>
-                    {gestureTracking.status === 'unavailable' && (
-                      <button type="button" className="btn btn-lift" disabled={takeActive}
-                        onClick={() => setTrackingRetry(value => value + 1)}>Coba pelacakan lagi</button>
-                    )}
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary-pop"
+                        style={{ minHeight: 44, padding: '6px 14px', fontSize: '0.8rem' }}
+                        onClick={gestureTracking.triggerManual}
+                      >
+                        ✨ Picu Efek Manual
+                      </button>
+                      {gestureTracking.status === 'unavailable' && (
+                        <button type="button" className="btn btn-lift" disabled={takeActive}
+                          style={{ minHeight: 44 }}
+                          onClick={() => setTrackingRetry(value => value + 1)}>Coba pelacakan lagi</button>
+                      )}
+                    </div>
                   </div>
                 )}
 

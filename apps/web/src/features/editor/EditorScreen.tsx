@@ -186,6 +186,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   };
 
   const stripRef = useRef<HTMLDivElement | null>(null);
+  const suppressRotateClickRef = useRef(false);
   const [dragDraft, setDragDraft] = useState<{
     instanceId: string;
     patch: Partial<Pick<PlacedSticker, 'xPct' | 'yPct' | 'scale' | 'rotation'>>;
@@ -283,6 +284,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       }
 
       if (patch) {
+        if (drag.mode === 'rotate') suppressRotateClickRef.current = true;
         const nextDraft = { instanceId: drag.instanceId, patch };
         dragDraftRef.current = nextDraft;
         setDragDraft(nextDraft);
@@ -654,11 +656,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                     <div
                       style={{
                         width: '100%',
-                        aspectRatio: isPolaroid
-                          ? '4 / 3'
-                          : isGridOrScrapbook
-                          ? '4 / 3'
-                          : '3 / 2',
+                        aspectRatio: mode === 'duo' ? '3 / 2' : '4 / 3',
                         overflow: 'hidden',
                         background: fr.accentBg,
                         display: 'flex',
@@ -778,7 +776,12 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                       color: isDarkPaper ? '#E5E7EB' : '#52525B',
                     }}
                   >
-                    17 Nov 2026 · {mode.toUpperCase()}
+                    {new Intl.DateTimeFormat('id-ID', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    }).format(new Date())}{' '}
+                    · {mode.toUpperCase()}
                   </div>
                 )}
               </div>
@@ -908,12 +911,17 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                           type="button"
                           onClick={(ev) => {
                             ev.stopPropagation();
+                            if (suppressRotateClickRef.current) {
+                              suppressRotateClickRef.current = false;
+                              return;
+                            }
                             onUpdatePlacedSticker(ps.instanceId, {
                               rotation: ((ps.rotation + 15 + 180) % 360) - 180,
                             });
                           }}
                           onPointerDown={(ev) => {
                             ev.stopPropagation();
+                            suppressRotateClickRef.current = false;
                             dragStateRef.current = {
                               mode: 'rotate',
                               instanceId: ps.instanceId,

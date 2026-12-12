@@ -40,8 +40,11 @@ export function CameraChoice({ label, selected, onSelect, cssFilter, accessory, 
       // Crop the existing studio sample to its first portrait on the right.
       const x = photo.naturalWidth * 0.615;
       const needsHeadroom = accessory === 'knit-beanie' ||
-        accessory === 'floating-love' || accessory === 'star-sparkle';
-      const y = photo.naturalHeight * (needsHeadroom ? 0.028 : 0.06);
+        accessory === 'floating-love' || accessory === 'star-sparkle' ||
+        accessory === 'bunny-ears' || accessory === 'angel-halo' ||
+        accessory === 'bear-ears' || accessory === 'y2k-headphones' ||
+        accessory === 'daisy-crown' || accessory === 'devil-horns';
+      const y = photo.naturalHeight * (needsHeadroom ? 0.025 : 0.06);
       const cropSize = photo.naturalWidth * 0.29;
       const point = (u: number, v: number) => ({
         x: (u * photo.naturalWidth - x) / cropSize * SIZE,
@@ -57,9 +60,13 @@ export function CameraChoice({ label, selected, onSelect, cssFilter, accessory, 
           eyes: [point(0.735, 0.137), point(0.801, 0.148)],
           temples: [point(0.684, 0.145), point(0.845, 0.169)],
           upperTemples: [point(0.704, 0.113), point(0.829, 0.128)],
+          cheeks: [point(0.715, 0.169), point(0.812, 0.181)],
           forehead: point(0.766, 0.112),
+          noseBridge: point(0.765, 0.151),
           nose: point(0.762, 0.169),
-        }, 650);
+          yaw: 0,
+          pitch: 0,
+        }, 650, true);
       }
       if (overlay) {
         const previewFrame = Math.round(FLIPBOOK_CAPTURE_FRAME_COUNT * (overlay === 'confetti-burst' ? .14 : .46));

@@ -28,20 +28,28 @@ export function needsHands(kind: GestureKind | undefined) {
   return kind !== undefined && ['finger-heart', 'palm', 'cover', 'wipe', 'thumbs-up', 'wave'].includes(kind);
 }
 
-interface FaceEvidence {
+export interface FaceEvidence {
   points: readonly Point[];
   scores?: readonly { categoryName: string; score: number }[];
+  yaw?: number;
   aspect: number;
 }
 
-interface HandEvidence {
+export interface HandEvidence {
   points: readonly (readonly Point[])[];
   aspect: number;
 }
 
 export interface GestureEvidence {
   face?: FaceEvidence;
+  faces?: readonly FaceEvidence[];
   hands?: HandEvidence;
+}
+
+export interface GestureMatch {
+  matched: boolean;
+  faceIndex?: number;
+  handIndex?: number;
 }
 
 function distance(a: Point | undefined, b: Point | undefined, aspect: number) {
@@ -49,102 +57,264 @@ function distance(a: Point | undefined, b: Point | undefined, aspect: number) {
 }
 
 function extended(points: readonly Point[], finger: number, aspect: number) {
-  // Index through little finger: the tip should be farther from the knuckle than the middle joint.
   const base = 5 + finger * 4;
   const segment = distance(points[base], points[base + 1], aspect);
-  return segment > 0 && distance(points[base], points[base + 3], aspect) > segment * 1.55 &&
-    distance(points[0], points[base + 3], aspect) > distance(points[0], points[base + 1], aspect) * 1.12;
+  return segment > 0 && distance(points[base], points[base + 3], aspect) > segment * 1.52 &&
+    distance(points[0], points[base + 3], aspect) > distance(points[0], points[base + 1], aspect) * 1.10;
 }
 
 function fingers(points: readonly Point[], aspect: number) {
   return [0, 1, 2, 3].map(finger => extended(points, finger, aspect));
 }
 
+function getScore(scores: FaceEvidence['scores'], name: string): number {
+  if (!scores) return 0;
+  for (let i = 0; i < scores.length; i++) {
+    if (scores[i].categoryName === name) return scores[i].score;
+  }
+  return 0;
+}
+
+const GESTURE_COOLDOWN_MS = 550;
+
 export class GestureDetector {
-  private side = 0;
-  private sideAt = -Infinity;
-  private waveX: number | null = null;
-  private waveAt = -Infinity;
+  private readonly shakeStates = new Map<number, { side: number; sideAt: number }>();
+  private readonly waveStates = new Map<number, { x: number; at: number }>();
+  private readonly engaged = new Map<GestureKind, boolean>();
+  private readonly lastTriggerAt = new Map<GestureKind, number>();
   private coveredAt = -Infinity;
+  private coveredHandIdx = 0;
   private motionUntil = -Infinity;
+  private motionFaceIdx: number | undefined;
+  private motionHandIdx: number | undefined;
+
+  private applyHysteresis(
+    kind: GestureKind,
+    enterCondition: boolean,
+    stayCondition: boolean,
+    now: number,
+  ): boolean {
+    const wasEngaged = this.engaged.get(kind) ?? false;
+    const lastFired = this.lastTriggerAt.get(kind) ?? -Infinity;
+    if (!wasEngaged) {
+      if (enterCondition && now - lastFired >= GESTURE_COOLDOWN_MS) {
+        this.engaged.set(kind, true);
+        this.lastTriggerAt.set(kind, now);
+        return true;
+      }
+      return false;
+    }
+    if (!stayCondition) {
+      this.engaged.set(kind, false);
+      return false;
+    }
+    return true;
+  }
 
   matches(kind: GestureKind, evidence: GestureEvidence, now: number): boolean {
-    const face = evidence.face;
-    const points = face?.points ?? [];
-    const aspect = face?.aspect ?? 1;
-    const score = (name: string) => face?.scores?.find(item => item.categoryName === name)?.score ?? 0;
+    return this.detect(kind, evidence, now).matched;
+  }
 
-    switch (kind) {
-      case 'smile':
-        return (score('mouthSmileLeft') + score('mouthSmileRight')) / 2 > 0.45;
-      case 'mouth-open': {
-        const width = distance(points[61], points[291], aspect);
-        return score('jawOpen') > 0.48 || (width > 0 && distance(points[13], points[14], aspect) / width > 0.34);
+  detect(kind: GestureKind, evidence: GestureEvidence, now: number): GestureMatch {
+    const faceList: readonly FaceEvidence[] =
+      evidence.faces && evidence.faces.length > 0
+        ? evidence.faces
+        : evidence.face ? [evidence.face] : [];
+
+    // Face-based gestures evaluated across ALL detected faces
+    if (kind === 'smile' || kind === 'mouth-open' || kind === 'kiss' || kind === 'shake') {
+      if (faceList.length === 0) {
+        this.engaged.set(kind, false);
+        return { matched: false };
       }
-      case 'kiss':
-        return score('mouthPucker') > 0.48 || score('mouthFunnel') > 0.60;
-      case 'shake': {
-        const nose = points[1];
-        const left = points[234];
-        const right = points[454];
-        if (!nose || !left || !right) {
-          this.side = 0;
-          return false;
+
+      if (kind === 'smile') {
+        let bestScore = 0;
+        let bestIdx = 0;
+        for (let i = 0; i < faceList.length; i++) {
+          const s = faceList[i].scores;
+          const smile = (getScore(s, 'mouthSmileLeft') + getScore(s, 'mouthSmileRight')) / 2;
+          const cheek = (getScore(s, 'cheekSquintLeft') + getScore(s, 'cheekSquintRight')) / 2;
+          const combined = smile * 0.78 + cheek * 0.22;
+          if (combined > bestScore) {
+            bestScore = combined;
+            bestIdx = i;
+          }
         }
-        // Relative nose displacement distinguishes turning the head from moving the whole frame.
-        const width = Math.abs(right.x - left.x);
-        const yaw = width ? (nose.x - (right.x + left.x) / 2) / width : 0;
-        const side = yaw > 0.075 ? 1 : yaw < -0.075 ? -1 : 0;
-        if (side && side !== this.side) {
-          if (this.side && now - this.sideAt < 1300) this.motionUntil = now + 240;
-          this.side = side;
-          this.sideAt = now;
-        }
-        return now < this.motionUntil;
+        const matched = this.applyHysteresis(kind, bestScore > 0.42, bestScore > 0.28, now);
+        return matched ? { matched: true, faceIndex: bestIdx } : { matched: false };
       }
+
+      if (kind === 'mouth-open') {
+        let bestEnter = false;
+        let bestStay = false;
+        let bestStrength = 0;
+        let bestIdx = 0;
+        for (let i = 0; i < faceList.length; i++) {
+          const f = faceList[i];
+          const jaw = getScore(f.scores, 'jawOpen');
+          const eyeWide = (getScore(f.scores, 'eyeWideLeft') + getScore(f.scores, 'eyeWideRight')) / 2;
+          const mouthW = distance(f.points[61], f.points[291], f.aspect);
+          const ratio = mouthW > 0 ? distance(f.points[13], f.points[14], f.aspect) / mouthW : 0;
+          const strength = Math.max(jaw + eyeWide * 0.16, ratio * 1.3);
+          const enter = jaw > 0.46 || (jaw > 0.34 && eyeWide > 0.34) || ratio > 0.34;
+          const stay = jaw > 0.30 || ratio > 0.24;
+          if (strength > bestStrength) {
+            bestStrength = strength;
+            bestIdx = i;
+          }
+          if (enter) bestEnter = true;
+          if (stay) bestStay = true;
+        }
+        const matched = this.applyHysteresis(kind, bestEnter, bestStay, now);
+        return matched ? { matched: true, faceIndex: bestIdx } : { matched: false };
+      }
+
+      if (kind === 'kiss') {
+        let bestScore = 0;
+        let bestIdx = 0;
+        for (let i = 0; i < faceList.length; i++) {
+          const s = faceList[i].scores;
+          const score = Math.max(getScore(s, 'mouthPucker'), getScore(s, 'mouthFunnel') * 0.82);
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = i;
+          }
+        }
+        const matched = this.applyHysteresis(kind, bestScore > 0.46, bestScore > 0.30, now);
+        return matched ? { matched: true, faceIndex: bestIdx } : { matched: false };
+      }
+
+      // Shake head (evaluated per face using 3D yaw when available, normalized otherwise)
+      for (let i = 0; i < faceList.length; i++) {
+        const f = faceList[i];
+        let yawNorm = 0;
+        if (typeof f.yaw === 'number' && Number.isFinite(f.yaw)) {
+          yawNorm = f.yaw * 0.45;
+        } else {
+          const nose = f.points[1];
+          const left = f.points[234];
+          const right = f.points[454];
+          if (!nose || !left || !right) continue;
+          const width = Math.abs(right.x - left.x);
+          yawNorm = width > 0 ? (nose.x - (right.x + left.x) / 2) / width : 0;
+        }
+        const side = yawNorm > 0.07 ? 1 : yawNorm < -0.07 ? -1 : 0;
+        const prev = this.shakeStates.get(i) ?? { side: 0, sideAt: -Infinity };
+        if (side && side !== prev.side) {
+          if (prev.side && now - prev.sideAt < 1300) {
+            this.motionUntil = now + 260;
+            this.motionFaceIdx = i;
+          }
+          this.shakeStates.set(i, { side, sideAt: now });
+        }
+      }
+      return now < this.motionUntil
+        ? { matched: true, faceIndex: this.motionFaceIdx ?? 0 }
+        : { matched: false };
     }
 
-    if (!evidence.hands) return false;
+    // Hand-based gestures evaluated across ALL detected hands (scale-normalized)
+    if (!evidence.hands || evidence.hands.points.length === 0) {
+      if (kind === 'wipe' && now - this.coveredAt < 1500) {
+        this.motionUntil = now + 260;
+        this.motionHandIdx = this.coveredHandIdx;
+        this.coveredAt = -Infinity;
+        return { matched: true, handIndex: this.motionHandIdx };
+      }
+      this.engaged.set(kind, false);
+      return { matched: false };
+    }
+
     const hands = evidence.hands.points;
     const handAspect = evidence.hands.aspect;
-    const palm = hands.find(hand => fingers(hand, handAspect).every(Boolean));
-    const near = hands.some(hand => distance(hand[0], hand[9], handAspect) > 0.30);
+    const scaleNorm = Math.min(1, Math.max(0.55, Math.min(handAspect, 1 / Math.max(0.4, handAspect))));
+
     switch (kind) {
-      case 'finger-heart':
-        return hands.some(hand => hand.length >= 21 &&
-          distance(hand[4], hand[8], handAspect) < distance(hand[0], hand[9], handAspect) * 0.32 &&
-          hand[8].y < hand[5].y && !fingers(hand, handAspect).slice(1).some(Boolean));
-      case 'palm':
-        return !!palm;
-      case 'thumbs-up':
-        return hands.some(hand => {
-          if (!hand[4] || !hand[3] || !hand[2] || !hand[5]) return false;
-          return !fingers(hand, handAspect).some(Boolean) && hand[4].y < hand[5].y &&
-            distance(hand[4], hand[2], handAspect) > distance(hand[3], hand[2], handAspect) * 1.55;
-        });
-      case 'cover':
-        return near;
-      case 'wipe':
-        if (near) this.coveredAt = now;
-        else if (now - this.coveredAt < 1500) {
-          this.motionUntil = now + 240;
+      case 'finger-heart': {
+        let hitIdx = -1;
+        let stayIdx = -1;
+        for (let i = 0; i < hands.length; i++) {
+          const hand = hands[i];
+          if (hand.length < 21) continue;
+          const palmSize = distance(hand[0], hand[9], handAspect);
+          if (palmSize < 0.03) continue;
+          const pinch = distance(hand[4], hand[8], handAspect) / palmSize;
+          const restClosed = !fingers(hand, handAspect).slice(1).some(Boolean);
+          if (hand[8].y < hand[5].y && restClosed) {
+            if (pinch < 0.34) hitIdx = i;
+            if (pinch < 0.44) stayIdx = i;
+          }
+        }
+        const matched = this.applyHysteresis(kind, hitIdx >= 0, stayIdx >= 0, now);
+        return matched ? { matched: true, handIndex: hitIdx >= 0 ? hitIdx : stayIdx } : { matched: false };
+      }
+
+      case 'palm': {
+        const idx = hands.findIndex(hand => fingers(hand, handAspect).every(Boolean));
+        const matched = this.applyHysteresis(kind, idx >= 0, idx >= 0, now);
+        return matched ? { matched: true, handIndex: idx } : { matched: false };
+      }
+
+      case 'thumbs-up': {
+        let hitIdx = -1;
+        for (let i = 0; i < hands.length; i++) {
+          const hand = hands[i];
+          if (!hand[4] || !hand[3] || !hand[2] || !hand[5]) continue;
+          if (
+            !fingers(hand, handAspect).some(Boolean) &&
+            hand[4].y < hand[5].y &&
+            distance(hand[4], hand[2], handAspect) > distance(hand[3], hand[2], handAspect) * 1.48
+          ) {
+            hitIdx = i;
+            break;
+          }
+        }
+        const matched = this.applyHysteresis(kind, hitIdx >= 0, hitIdx >= 0, now);
+        return matched ? { matched: true, handIndex: hitIdx } : { matched: false };
+      }
+
+      case 'cover': {
+        const threshold = 0.28 * scaleNorm;
+        const idx = hands.findIndex(hand => distance(hand[0], hand[9], handAspect) > threshold);
+        const matched = this.applyHysteresis(kind, idx >= 0, idx >= 0, now);
+        return matched ? { matched: true, handIndex: idx } : { matched: false };
+      }
+
+      case 'wipe': {
+        const threshold = 0.28 * scaleNorm;
+        const nearIdx = hands.findIndex(hand => distance(hand[0], hand[9], handAspect) > threshold);
+        if (nearIdx >= 0) {
+          this.coveredAt = now;
+          this.coveredHandIdx = nearIdx;
+        } else if (now - this.coveredAt < 1500) {
+          this.motionUntil = now + 260;
+          this.motionHandIdx = this.coveredHandIdx;
           this.coveredAt = -Infinity;
         }
-        return now < this.motionUntil;
-      case 'wave':
-        if (!palm || !palm[9]) {
-          this.waveX = null;
-          return false;
+        return now < this.motionUntil
+          ? { matched: true, handIndex: this.motionHandIdx ?? 0 }
+          : { matched: false };
+      }
+
+      case 'wave': {
+        for (let i = 0; i < hands.length; i++) {
+          const hand = hands[i];
+          if (!fingers(hand, handAspect).every(Boolean) || !hand[9]) continue;
+          const palmSize = Math.max(0.08, distance(hand[0], hand[9], handAspect));
+          const prev = this.waveStates.get(i);
+          if (!prev || now - prev.at > 780) {
+            this.waveStates.set(i, { x: hand[9].x, at: now });
+          } else if (Math.abs(hand[9].x - prev.x) > Math.max(0.08, palmSize * 0.55)) {
+            this.motionUntil = now + 280;
+            this.motionHandIdx = i;
+            this.waveStates.set(i, { x: hand[9].x, at: now });
+          }
         }
-        if (this.waveX === null || now - this.waveAt > 750) {
-          this.waveX = palm[9].x;
-          this.waveAt = now;
-        } else if (Math.abs(palm[9].x - this.waveX) > 0.10) {
-          this.motionUntil = now + 240;
-          this.waveX = palm[9].x;
-          this.waveAt = now;
-        }
-        return now < this.motionUntil;
+        return now < this.motionUntil
+          ? { matched: true, handIndex: this.motionHandIdx ?? 0 }
+          : { matched: false };
+      }
     }
   }
 }

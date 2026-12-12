@@ -1,25 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { CAMERA_ACCESSORY_IDS, isCameraAccessoryId, type CameraAccessoryId } from '@momentos/shared';
+import {
+  CAMERA_ACCESSORY_IDS,
+  CAMERA_ACCESSORY_LABELS,
+  isCameraAccessoryId,
+  type CameraAccessoryId,
+} from '@momentos/shared';
 import { drawCameraAccessory, drawTrackedCameraAccessory, hasCameraFrame, type FaceAnchors, type Point } from '../../lib/cameraAccessories';
+import { prefersReducedMotion } from '../../lib/trackingFilters';
 import { CameraChoice } from './CameraChoice';
 import { DemoCameraSurface, useDemoCamera } from './DemoCamera';
 import { DEMO_HEIGHT, DEMO_WIDTH } from './drawEffectDemo';
 import { useFaceAccessoryTracking } from './useFaceAccessoryTracking';
 import './cameraAccessories.css';
 
-const ACCESSORIES: Record<CameraAccessoryId, string> = {
-  none: 'Tanpa Aksesori',
-  'santa-hat': 'Topi Natal',
-  'cat-ears': 'Telinga Kucing',
-  'star-glasses': 'Kacamata Bintang',
-  'clown-nose': 'Hidung Badut',
-  'clear-glasses': 'Kacamata Bening',
-  'oval-sunglasses': 'Kacamata Hitam Oval',
-  'knit-beanie': 'Kupluk Rajut',
-  'hair-bow': 'Pita Rambut',
-  'floating-love': 'Love Melayang',
-  'star-sparkle': 'Kilau Bintang',
-};
+const ACCESSORIES = CAMERA_ACCESSORY_LABELS;
 
 interface AccessoryPickerProps {
   label: string;
@@ -81,8 +75,12 @@ function drawDemo(ctx: CanvasRenderingContext2D, accessory: CameraAccessoryId, m
     eyes: [project(-25 * spread + shift, -4), project(25 * spread + shift, -4)],
     temples: [project(-52 * spread, -10), project(52 * spread, -10)],
     upperTemples: [project(-41 * spread + shift * 0.4, -42), project(41 * spread + shift * 0.4, -42)],
+    cheeks: [project(-31 * spread + shift * 0.6, 13), project(31 * spread + shift * 0.6, 13)],
     forehead: project(turn * 7, -51),
+    noseBridge: project(turn * 16, 2),
     nose: project(turn * 25, 13),
+    yaw: turn * 0.55,
+    pitch: 0,
   };
 
   ctx.save();
@@ -111,24 +109,25 @@ function LiveAccessoryDemo({ accessory }: { accessory: CameraAccessoryId }) {
   const camera = useDemoCamera();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [retry, setRetry] = useState(0);
-  const { face, status } = useFaceAccessoryTracking(camera.videoRef, camera.ready && !camera.error && accessory !== 'none', null, retry + camera.attempt);
+  const { getFaces, status } = useFaceAccessoryTracking(camera.videoRef, camera.ready && !camera.error && accessory !== 'none', null, retry + camera.attempt);
 
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
     if (!ctx) return;
+    const reduced = prefersReducedMotion();
     let frame = 0;
     const draw = (now: number) => {
       ctx.clearRect(0, 0, DEMO_WIDTH, DEMO_HEIGHT);
       const video = camera.videoRef.current;
       if (hasCameraFrame(video)) {
-        drawTrackedCameraAccessory(ctx, accessory, face.current, video.videoWidth, video.videoHeight,
-          { x: 0, y: 0, width: DEMO_WIDTH, height: DEMO_HEIGHT }, true, now);
+        drawTrackedCameraAccessory(ctx, accessory, getFaces(now), video.videoWidth, video.videoHeight,
+          { x: 0, y: 0, width: DEMO_WIDTH, height: DEMO_HEIGHT }, true, now, reduced);
       }
       frame = window.requestAnimationFrame(draw);
     };
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [accessory, camera.videoRef, face]);
+  }, [accessory, camera.videoRef, getFaces]);
 
   const message = camera.error || (!camera.ready ? 'Menunggu kamera aktif…'
     : status === 'unavailable' ? 'Pelacakan wajah gagal dimuat. Periksa internet, lalu coba lagi.'
@@ -158,7 +157,8 @@ export function CameraAccessoryDemo({ allowCamera, cameraActive, onToggleCamera 
   const [movement, setMovement] = useState(0);
   const [playCount, setPlayCount] = useState(0);
   const live = allowCamera && cameraActive;
-  const animated = selected === 'floating-love' || selected === 'star-sparkle';
+  const animated = selected === 'floating-love' || selected === 'star-sparkle'
+    || selected === 'bunny-ears' || selected === 'angel-halo' || selected === 'santa-hat';
 
   useEffect(() => {
     if (live) return;

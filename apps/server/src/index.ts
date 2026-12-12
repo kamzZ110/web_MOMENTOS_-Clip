@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { parseMessage } from './validation.ts';
 import { createServer } from 'node:http';
@@ -7,6 +6,7 @@ import type {
   ParticipantRole,
   ServerToClientMessage,
 } from '../../../packages/shared/src/index.ts';
+import { handleRoomMessage, type RoomHubContext } from './roomHandler.ts';
 import { RoomStore } from './roomStore.ts';
 
 const PORT = Number(process.env.PORT ?? 4000);
@@ -66,15 +66,6 @@ function sendJson(conn: ClientConn, msg: ServerToClientMessage): void {
   conn.socket.send(data);
 }
 
-function sendTurn(conn: ClientConn) {
-  const secret = process.env.TURN_SHARED_SECRET;
-  const urls = process.env.TURN_URL;
-  if (!secret || !urls || !conn.participantId) return;
-  const username = Math.ceil(Date.now() / 1000 + 3600) + ':' + conn.participantId;
-  const credential = createHmac('sha1', secret).update(username).digest('base64');
-  sendJson(conn, { type: 'room:turn', urls, username, credential });
-}
-
 function broadcastRoom(
   code: string,
   msg: ServerToClientMessage,
@@ -87,257 +78,24 @@ function broadcastRoom(
   }
 }
 
+const hubContext: RoomHubContext<ClientConn> = {
+  store,
+  clients,
+  sendJson,
+  broadcastRoom,
+  closeDuplicate: (conn) => conn.socket.close(1000, 'Sesi tersambung kembali'),
+  turnUrl: process.env.TURN_URL,
+  turnSecret: process.env.TURN_SHARED_SECRET,
+};
+
 function handleClientMessage(conn: ClientConn, msg: ClientToServerMessage): void {
   if (['room:create', 'room:join', 'room:rejoin'].includes(msg.type)) {
     if (!admit('entry:' + conn.address, 30) || (msg.type === 'room:create' && store.getActiveRoomCount() >= 128)) {
       sendJson(conn, { type: 'room:error', errorCode: 'BAD_REQUEST', message: 'Terlalu banyak permintaan room. Coba lagi sebentar.' });
       return;
     }
-    if (conn.roomCode) handleClientMessage(conn, { type: 'room:leave' });
   }
-  switch (msg.type) {
-    case 'room:create': {
-      const created = store.createRoom({
-        displayName: msg.displayName,
-        mode: msg.mode,
-        takeCount: msg.takeCount,
-        selectedFilter: msg.selectedFilter,
-      });
-      conn.roomCode = created.code;
-      conn.participantId = created.participantId;
-      conn.role = created.role;
-      sendTurn(conn);
-      sendJson(conn, {
-        type: 'room:joined',
-        code: created.code,
-        role: created.role,
-        participantId: created.participantId,
-        rejoinToken: created.rejoinToken,
-        snapshot: created.snapshot,
-      });
-      return;
-    }
-
-    case 'room:join': {
-      const joined = store.joinRoom(msg.code, msg.displayName);
-      if (!joined.ok) {
-        sendJson(conn, {
-          type: 'room:error',
-          errorCode: joined.errorCode,
-          message: joined.message,
-        });
-        return;
-      }
-      conn.roomCode = joined.code;
-      conn.participantId = joined.participantId;
-      conn.role = joined.role;
-      sendTurn(conn);
-      sendJson(conn, {
-        type: 'room:joined',
-        code: joined.code,
-        role: joined.role,
-        participantId: joined.participantId,
-        rejoinToken: joined.rejoinToken,
-        snapshot: joined.snapshot,
-      });
-      broadcastRoom(joined.code, { type: 'room:snapshot', snapshot: joined.snapshot }, conn);
-      return;
-    }
-
-    case 'room:rejoin': {
-      const res = store.rejoinRoom(msg.code, msg.rejoinToken);
-      if (!res.ok) {
-        sendJson(conn, {
-          type: 'room:error',
-          errorCode: res.errorCode,
-          message: res.message,
-        });
-        return;
-      }
-      for (const other of clients) {
-        if (other !== conn && other.participantId === res.participantId) {
-          other.roomCode = null;
-          other.participantId = null;
-          other.role = null;
-          other.socket.close(1000, 'Sesi tersambung kembali');
-        }
-      }
-      conn.roomCode = res.code;
-      conn.participantId = res.participantId;
-      conn.role = res.role;
-      sendTurn(conn);
-      sendJson(conn, {
-        type: 'room:joined',
-        code: res.code,
-        role: res.role,
-        participantId: res.participantId,
-        rejoinToken: msg.rejoinToken,
-        snapshot: res.snapshot,
-      });
-      for (const frame of store.getStoredFrames(res.code)) {
-        for (const role of ['host', 'guest'] as const) {
-          const dataUrl = role === 'host' ? frame.hostDataUrl : frame.guestDataUrl;
-          if (dataUrl) sendJson(conn, { type: 'frame:media', role, frameIndex: frame.frameIndex, dataUrl });
-        }
-      }
-      broadcastRoom(res.code, { type: 'room:snapshot', snapshot: res.snapshot }, conn);
-      return;
-    }
-
-    case 'room:leave': {
-      if (conn.roomCode && conn.participantId) {
-        const snap = store.markDisconnected(conn.roomCode, conn.participantId);
-        if (snap) {
-          broadcastRoom(conn.roomCode, { type: 'room:snapshot', snapshot: snap }, conn);
-        }
-      }
-      conn.roomCode = null;
-      conn.participantId = null;
-      conn.role = null;
-      conn.unjoinedSince = Date.now();
-      return;
-    }
-
-    case 'clock:ping': {
-      const serverReceivedAt = Date.now();
-      sendJson(conn, {
-        type: 'clock:pong',
-        clientSentAt: msg.clientSentAt,
-        serverReceivedAt,
-        serverSentAt: Date.now(),
-      });
-      return;
-    }
-
-    case 'participant:ready': {
-      if (!conn.roomCode || !conn.participantId) return;
-      const snap = store.setReady(conn.roomCode, conn.participantId, msg.ready);
-      if (snap) {
-        broadcastRoom(conn.roomCode, { type: 'room:ready', code: snap.code, version: snap.version, phase: snap.phase, participants: snap.participants });
-      }
-      return;
-    }
-
-    case 'session:config': {
-      if (!conn.roomCode || !conn.role) return;
-      const res = store.updateConfig(conn.roomCode, conn.role, {
-        takeCount: msg.takeCount,
-        selectedFilter: msg.selectedFilter,
-        layout: msg.layout,
-        phase: msg.phase,
-        classicCameraEffect: msg.classicCameraEffect,
-        flipbookAccessory: msg.flipbookAccessory,
-      });
-      if (!res.ok) {
-        sendJson(conn, {
-          type: 'room:error',
-          errorCode: res.errorCode,
-          message: res.message,
-        });
-        return;
-      }
-      if (res.snapshot) broadcastRoom(conn.roomCode, { type: 'room:snapshot', snapshot: res.snapshot });
-      return;
-    }
-
-    case 'capture:request': {
-      if (!conn.roomCode || !conn.role) return;
-      const res = store.scheduleCountdown(conn.roomCode, conn.role, msg.takeNumber);
-      if (!res.ok) {
-        sendJson(conn, {
-          type: 'room:error',
-          errorCode: res.errorCode,
-          message: res.message,
-        });
-        return;
-      }
-      broadcastRoom(conn.roomCode, {
-        type: 'capture:scheduled',
-        countdown: res.countdown,
-        snapshot: res.snapshot,
-      });
-      return;
-    }
-
-    case 'retake:request': {
-      if (!conn.roomCode || !conn.role) return;
-      const snap = store.requestRetake(conn.roomCode, conn.role, msg.frameId);
-      if (snap) {
-        broadcastRoom(conn.roomCode, { type: 'room:snapshot', snapshot: snap });
-      }
-      return;
-    }
-
-    case 'retake:decision': {
-      if (!conn.roomCode || !conn.role) return;
-      const snap = store.decideRetake(
-        conn.roomCode,
-        conn.role,
-        msg.requestId,
-        msg.approved
-      );
-      if (snap) {
-        broadcastRoom(conn.roomCode, { type: 'room:snapshot', snapshot: snap });
-      }
-      return;
-    }
-
-    case 'capture:frame-sync': {
-      if (!conn.roomCode || !conn.role) return;
-      const snap = store.syncCapturedFrame(
-        conn.roomCode,
-        conn.role,
-        msg.frameIndex,
-        msg.attemptId,
-        msg.dataUrl
-      );
-      if (snap) {
-        if (msg.dataUrl) broadcastRoom(conn.roomCode, { type: 'frame:media', frameIndex: msg.frameIndex, role: conn.role, dataUrl: msg.dataUrl });
-        broadcastRoom(conn.roomCode, { type: 'room:snapshot', snapshot: snap });
-      }
-      return;
-    }
-
-    case 'editor:operation': {
-      if (!conn.roomCode || !conn.role) return;
-      const snap = store.applyEditorOperation(conn.roomCode, conn.role, {
-        opId: msg.opId,
-        kind: msg.kind,
-        stickerId: msg.stickerId,
-        value: msg.value,
-        placedSticker: msg.placedSticker,
-        instanceId: msg.instanceId,
-        patch: msg.patch,
-      });
-      if (snap) {
-        broadcastRoom(conn.roomCode, { type: 'room:snapshot', snapshot: snap });
-      }
-      return;
-    }
-
-    case 'editor:personal-undo': {
-      if (!conn.roomCode || !conn.role) return;
-      const snap = store.applyPersonalUndo(conn.roomCode, conn.role);
-      if (snap) {
-        broadcastRoom(conn.roomCode, { type: 'room:snapshot', snapshot: snap });
-      }
-      return;
-    }
-
-    case 'webrtc:signal': {
-      if (!conn.roomCode || !conn.role) return;
-      broadcastRoom(
-        conn.roomCode,
-        {
-          type: 'webrtc:signal',
-          fromRole: conn.role,
-          signal: msg.signal,
-        },
-        conn
-      );
-      return;
-    }
-  }
+  handleRoomMessage(hubContext, conn, msg);
 }
 
 const server = createServer((req, res) => {

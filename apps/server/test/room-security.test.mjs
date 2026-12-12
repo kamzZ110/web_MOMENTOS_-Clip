@@ -70,3 +70,17 @@ test('Solo admission and Duo session phases are enforced by the store', () => {
   assert.equal(store.updateConfig(code, 'guest', { phase: 'ended' }).ok, false);
   assert.equal(store.updateConfig(code, 'host', { phase: 'countdown' }).ok, false);
 });
+
+test('Guest can rejoin via joinRoom after disconnecting, and Host disconnect ends Duo room', () => {
+  const { store, code, host, guest } = duo();
+  assert.equal(store.joinRoom(code, 'Other').ok, false);
+
+  store.markDisconnected(code, guest.participantId);
+  const rejoined = store.joinRoom(code, 'Guest');
+  assert.ok(rejoined.ok);
+  assert.notEqual(rejoined.rejoinToken, guest.rejoinToken);
+
+  const ended = store.markDisconnected(code, host.participantId);
+  assert.equal(ended?.phase, 'ended');
+  assert.equal(store.joinRoom(code, 'Guest').ok, false);
+});
