@@ -1,14 +1,53 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ParticipantRole } from '@momentos/shared';
 import { realtimeClient } from '../lib/realtimeClient';
 
-export function DuoVoiceControls({ remoteAudio }: { remoteAudio: MediaStream | null }) {
-  const audioRef = useRef<HTMLAudioElement>(null);
+function RemoteAudioPlayer({
+  stream,
+  onBlocked,
+}: {
+  stream: MediaStream;
+  onBlocked: (blocked: boolean) => void;
+}) {
+  const ref = useRef<HTMLAudioElement>(null);
+  useEffect(() => {
+    const audio = ref.current;
+    if (!audio) return;
+    audio.srcObject = stream;
+    onBlocked(false);
+    void audio.play().catch(() => {
+      if (audio.srcObject === stream) onBlocked(true);
+    });
+    return () => {
+      audio.srcObject = null;
+    };
+  }, [stream, onBlocked]);
+  return <audio ref={ref} autoPlay data-remote-voice="true" />;
+}
+
+export function DuoVoiceControls({
+  remoteAudio,
+  remoteAudios,
+}: {
+  remoteAudio: MediaStream | null;
+  remoteAudios?: Partial<Record<ParticipantRole, MediaStream>>;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const microphone = useRef<MediaStreamTrack | null>(null);
   const request = useRef(0);
   const [micOn, setMicOn] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const [error, setError] = useState('');
+
+  const streams = useMemo(() => {
+    if (remoteAudios && Object.keys(remoteAudios).length > 0) {
+      return Object.entries(remoteAudios).filter(
+        (entry): entry is [string, MediaStream] => Boolean(entry[1])
+      );
+    }
+    return remoteAudio ? [['primary', remoteAudio] as [string, MediaStream]] : [];
+  }, [remoteAudio, remoteAudios]);
 
   useEffect(() => () => {
     request.current += 1;
@@ -20,17 +59,8 @@ export function DuoVoiceControls({ remoteAudio }: { remoteAudio: MediaStream | n
   }, []);
 
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.srcObject = remoteAudio;
-    setPlaybackBlocked(false);
-    if (remoteAudio) {
-      void audio.play().catch(() => {
-        if (audio.srcObject === remoteAudio) setPlaybackBlocked(true);
-      });
-    }
-    return () => { audio.srcObject = null; };
-  }, [remoteAudio]);
+    if (streams.length === 0) setPlaybackBlocked(false);
+  }, [streams.length]);
 
   async function toggleMic() {
     const attempt = ++request.current;
@@ -80,8 +110,16 @@ export function DuoVoiceControls({ remoteAudio }: { remoteAudio: MediaStream | n
   const micLabel = requesting ? 'Meminta izin mikrofon' : micOn ? 'Matikan mikrofon' : 'Nyalakan mikrofon';
 
   return (
-    <div className="duo-voice-controls">
-      <audio ref={audioRef} autoPlay />
+    <div ref={containerRef} className="duo-voice-controls">
+      {streams.map(([key, stream]) => (
+        <RemoteAudioPlayer
+          key={key}
+          stream={stream}
+          onBlocked={(blocked) => {
+            if (blocked) setPlaybackBlocked(true);
+          }}
+        />
+      ))}
       <button type="button" className="duo-mic-button" aria-label={micLabel} title={micLabel}
         aria-pressed={micOn} disabled={requesting} onClick={() => void toggleMic()}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -91,10 +129,14 @@ export function DuoVoiceControls({ remoteAudio }: { remoteAudio: MediaStream | n
           {!micOn && <path d="M3 3l18 18" />}
         </svg>
       </button>
-      {remoteAudio && playbackBlocked && (
+      {streams.length > 0 && playbackBlocked && (
         <button type="button" className="btn btn-lift" onClick={() => {
-          void audioRef.current?.play().then(() => setPlaybackBlocked(false)).catch(() => setPlaybackBlocked(true));
-        }}>Putar suara pasangan</button>
+          const elements = containerRef.current?.querySelectorAll<HTMLAudioElement>('audio[data-remote-voice]');
+          if (!elements?.length) return;
+          void Promise.all(Array.from(elements).map((el) => el.play()))
+            .then(() => setPlaybackBlocked(false))
+            .catch(() => setPlaybackBlocked(true));
+        }}>Putar suara teman</button>
       )}
       {error && <small role="alert">{error}</small>}
     </div>

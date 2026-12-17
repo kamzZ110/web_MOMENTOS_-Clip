@@ -4,12 +4,18 @@ import {
   CLASSIC_TEMPLATE_PRESETS,
   type BoothMode,
   type ClassicTemplatePreset,
+  type RoomCapacity,
   type ScreenId,
   type TemplateLayoutId,
 } from '@momentos/shared';
 
 interface FrameSelectScreenProps {
   mode: BoothMode;
+  roomCapacity?: RoomCapacity;
+  connectedCount?: number;
+  isHost?: boolean;
+  onChangeRoomCapacity?: (capacity: RoomCapacity) => void;
+  onLeaveRoom?: () => void;
   layout: TemplateLayoutId;
   onChangeLayout: (layout: TemplateLayoutId) => void;
   takeCount: number;
@@ -31,6 +37,11 @@ const MINI_POSES = ['😊', '✌️', '🤩', '🫶', '😎', '🥳', '😉', '�
 
 export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
   mode,
+  roomCapacity = 2,
+  connectedCount = 1,
+  isHost = true,
+  onChangeRoomCapacity,
+  onLeaveRoom,
   layout,
   onChangeLayout,
   takeCount,
@@ -239,8 +250,13 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
 
         <div className="page-intro" style={{ marginBottom: 22 }}>
           <span className="eyebrow-text">
-            Langkah 02 · Mode {mode === 'duo' ? 'Duo' : 'Solo'}
-            {roomCode ? ` (Room ${roomCode})` : ''}
+            Langkah 02 · Mode{' '}
+            {mode === 'duo'
+              ? roomCapacity === 4
+                ? 'Squad (4 Orang)'
+                : 'Duo (2 Orang)'
+              : 'Solo'}
+            {roomCode ? ` · Room ${roomCode}` : ''}
           </span>
           <h1 className="heading-h1" style={{ marginBottom: 8 }}>
             Pilih gaya <span className="font-upright-serif">frame</span>-mu.
@@ -249,6 +265,43 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
             Pilih bentuk photostrip atau kolase dan jumlah pose sebelum kamera terbuka.
           </p>
         </div>
+
+        {mode === 'duo' && roomCode && isHost && onChangeRoomCapacity && (
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'center',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+              marginBottom: 18,
+            }}
+          >
+            <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>Kapasitas Room:</span>
+            <div className="room-capacity-switcher" role="group" aria-label="Pilih kapasitas room 2 atau 4 orang">
+              <button
+                type="button"
+                aria-pressed={roomCapacity === 2}
+                disabled={connectedCount > 2}
+                title={
+                  connectedCount > 2
+                    ? 'Tidak bisa ubah ke 2 orang saat ada lebih dari 2 peserta aktif'
+                    : 'Mode Duo (2 Orang)'
+                }
+                onClick={() => onChangeRoomCapacity(2)}
+              >
+                👥 Duo (2 Orang)
+              </button>
+              <button
+                type="button"
+                aria-pressed={roomCapacity === 4}
+                onClick={() => onChangeRoomCapacity(4)}
+              >
+                👨‍👩‍👧‍👦 Squad (4 Orang)
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="frame-selection-controls">
           <fieldset className="frame-category-controls">
@@ -396,9 +449,15 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
           <button
             type="button"
             className="btn btn-lift"
-            onClick={() => onNavigate('room')}
+            onClick={() => {
+              if (mode === 'duo' && roomCode && onLeaveRoom) {
+                onLeaveRoom();
+              } else {
+                onNavigate('room');
+              }
+            }}
           >
-            Ganti Mode
+            {mode === 'duo' && roomCode ? 'Keluar Room' : 'Ganti Mode'}
           </button>
 
           <button

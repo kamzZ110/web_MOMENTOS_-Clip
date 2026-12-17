@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RoomStore } from '../src/roomStore.ts';
+import { handleRoomMessage } from '../src/roomHandler.ts';
+import { parseMessage } from '../src/validation.ts';
 
 function duo() {
   const store = new RoomStore();
@@ -83,4 +85,131 @@ test('Guest can rejoin via joinRoom after disconnecting, and Host disconnect end
   const ended = store.markDisconnected(code, host.participantId);
   assert.equal(ended?.phase, 'ended');
   assert.equal(store.joinRoom(code, 'Guest').ok, false);
+});
+
+test('Squad (4 participants) admission, leave & immediate re-join, and live Duo <-> Squad switching', () => {
+  const store = new RoomStore();
+  const host = store.createRoom({ mode: 'duo', maxParticipants: 4, takeCount: 4 });
+  assert.equal(host.snapshot.maxParticipants, 4);
+
+  const g1 = store.joinRoom(host.code, 'Guest 1');
+  const g2 = store.joinRoom(host.code, 'Guest 2');
+  const g3 = store.joinRoom(host.code, 'Guest 3');
+  assert.ok(g1.ok && g1.role === 'guest');
+  assert.ok(g2.ok && g2.role === 'guest2');
+  assert.ok(g3.ok && g3.role === 'guest3');
+  assert.equal(store.joinRoom(host.code, 'Guest 4').ok, false);
+
+  // Cannot shrink 4 -> 2 while >2 participants are actively connected
+  assert.equal(store.updateConfig(host.code, 'host', { maxParticipants: 2 }).ok, false);
+  // Guest cannot change maxParticipants
+  assert.equal(store.updateConfig(host.code, 'guest', { maxParticipants: 2 }).ok, false);
+
+  // Guest 2 accidentally leaves -> can immediately re-join the exact room!
+  store.markDisconnected(host.code, g2.participantId);
+  const g2Rejoined = store.joinRoom(host.code, 'Guest 2 Back');
+  assert.ok(g2Rejoined.ok && g2Rejoined.role === 'guest2');
+
+  // Synchronized Squad capture across all 4 connected participants
+  const scheduled = store.scheduleCountdown(host.code, 'host', 1);
+  assert.ok(scheduled.ok);
+  const attemptId = scheduled.countdown.attemptId;
+  const img = 'data:image/png;base64,QUJD';
+  assert.ok(store.syncCapturedFrame(host.code, 'host', 0, attemptId, img));
+  assert.ok(store.syncCapturedFrame(host.code, 'guest', 0, attemptId, img));
+  assert.ok(store.syncCapturedFrame(host.code, 'guest2', 0, attemptId, img));
+  const finalSnap = store.syncCapturedFrame(host.code, 'guest3', 0, attemptId, img);
+  assert.equal(finalSnap?.phase, 'review');
+  assert.equal(store.getStoredFrames(host.code)[0].guest2DataUrl, img);
+  assert.equal(store.getStoredFrames(host.code)[0].guest3DataUrl, img);
+
+  // When Guest 2 and Guest 3 leave, Host can switch live to Duo (2 participants) and back to Squad (4 participants)
+  store.markDisconnected(host.code, g2Rejoined.participantId);
+  store.markDisconnected(host.code, g3.participantId);
+  const switchedToDuo = store.updateConfig(host.code, 'host', { maxParticipants: 2 });
+  assert.ok(switchedToDuo.ok);
+  assert.equal(switchedToDuo.snapshot?.maxParticipants, 2);
+  assert.equal(store.joinRoom(host.code, 'Extra').ok, false);
+
+  const switchedToSquad = store.updateConfig(host.code, 'host', { maxParticipants: 4 });
+  assert.ok(switchedToSquad.ok);
+  assert.equal(switchedToSquad.snapshot?.maxParticipants, 4);
+  assert.ok(store.joinRoom(host.code, 'New Squad Member').ok);
+});
+
+test('roomHandler emits floating notice events on join/leave/capacity and routes targeted WebRTC signals', () => {
+  const store = new RoomStore();
+  const clients = new Set();
+  const inbox = new Map();
+  const makeConn = (name) => {
+    const conn = { name, roomCode: null, participantId: null, role: null };
+    clients.add(conn);
+    inbox.set(conn, []);
+    return conn;
+  };
+  const hub = {
+    store,
+    clients,
+    sendJson: (conn, msg) => inbox.get(conn).push(msg),
+    broadcastRoom: (code, msg, exclude) => {
+      for (const c of clients) {
+        if (c.roomCode === code && c !== exclude) inbox.get(c).push(msg);
+      }
+    },
+    closeDuplicate: () => {},
+  };
+
+  const hostConn = makeConn('host');
+  const g1Conn = makeConn('g1');
+  const g2Conn = makeConn('g2');
+
+  handleRoomMessage(hub, hostConn, { type: 'room:create', mode: 'duo', maxParticipants: 2 });
+  const roomCode = hostConn.roomCode;
+  assert.ok(roomCode);
+
+  handleRoomMessage(hub, g1Conn, { type: 'room:join', code: roomCode });
+  assert.equal(g1Conn.role, 'guest');
+  assert.ok(inbox.get(hostConn).some((m) => m.type === 'room:notice' && m.kind === 'join'));
+
+  // Accidental leave by Guest -> Host receives leave notice, and Guest can immediately join again!
+  inbox.get(hostConn).length = 0;
+  handleRoomMessage(hub, g1Conn, { type: 'room:leave' });
+  assert.equal(g1Conn.roomCode, null);
+  assert.ok(inbox.get(hostConn).some((m) => m.type === 'room:notice' && m.kind === 'leave'));
+
+  handleRoomMessage(hub, g1Conn, { type: 'room:join', code: roomCode });
+  assert.equal(g1Conn.role, 'guest');
+  assert.equal(g1Conn.roomCode, roomCode);
+
+  // Live switch inside room from Duo (2) -> Squad (4)
+  handleRoomMessage(hub, hostConn, { type: 'session:config', maxParticipants: 4 });
+  assert.ok(inbox.get(g1Conn).some((m) => m.type === 'room:notice' && m.kind === 'capacity'));
+
+  // 3rd person joins Squad room as guest2
+  handleRoomMessage(hub, g2Conn, { type: 'room:join', code: roomCode });
+  assert.equal(g2Conn.role, 'guest2');
+
+  // Targeted WebRTC offer from host -> guest2 only reaches guest2 (not guest1!)
+  inbox.get(g1Conn).length = 0;
+  inbox.get(g2Conn).length = 0;
+  handleRoomMessage(hub, hostConn, {
+    type: 'webrtc:signal',
+    toRole: 'guest2',
+    signal: { kind: 'offer', sdp: 'v=0' },
+  });
+  assert.equal(inbox.get(g1Conn).filter((m) => m.type === 'webrtc:signal').length, 0);
+  assert.equal(inbox.get(g2Conn).filter((m) => m.type === 'webrtc:signal').length, 1);
+
+  // Verify Zod validation accepts Squad roles, maxParticipants, and toRole
+  assert.ok(parseMessage(JSON.stringify({ type: 'room:create', mode: 'duo', maxParticipants: 4 })));
+  assert.ok(parseMessage(JSON.stringify({ type: 'session:config', maxParticipants: 2 })));
+  assert.ok(
+    parseMessage(
+      JSON.stringify({
+        type: 'webrtc:signal',
+        toRole: 'guest3',
+        signal: { kind: 'offer', sdp: 'v=0' },
+      })
+    )
+  );
 });

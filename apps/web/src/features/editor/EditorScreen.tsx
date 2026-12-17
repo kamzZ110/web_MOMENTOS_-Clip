@@ -3,14 +3,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   CLASSIC_TEMPLATE_PRESETS,
   PHOTO_FILTER_PRESETS,
+  getParticipantRoleLabel,
   type BoothMode,
   type CapturedFrame,
   type HandFrameChromeId,
   type HandFrameEditorLayoutId,
   type HandFrameFilterId,
   type HandFrameSessionData,
+  type ParticipantRole,
   type PhotoFilterId,
   type PlacedSticker,
+  type RoomCapacity,
   type ScreenId,
   type StickerCategory,
   type StickerItem,
@@ -35,6 +38,7 @@ import {
 interface EditorScreenProps {
   lastPrintedPhotos?: React.MutableRefObject<string[]>;
   mode: BoothMode;
+  roomCapacity?: RoomCapacity;
   takeCount: number;
   frames: CapturedFrame[];
   retakesRemaining?: number;
@@ -55,7 +59,7 @@ interface EditorScreenProps {
     patch: Partial<Pick<PlacedSticker, 'xPct' | 'yPct' | 'scale' | 'rotation'>>
   ) => void;
   onRemovePlacedSticker: (instanceId: string) => void;
-  onUndoByOwner: (owner: 'host' | 'guest') => void;
+  onUndoByOwner: (owner: ParticipantRole) => void;
   realtimeState?: RealtimeClientState;
   handFrameSession?: HandFrameSessionData | null;
   onUpdateHandFrameSession?: (session: HandFrameSessionData) => void;
@@ -78,6 +82,7 @@ const STRIP_COLORS = [
 
 export const EditorScreen: React.FC<EditorScreenProps> = ({
   mode,
+  roomCapacity: roomCapacityProp = 2,
   takeCount,
   frames,
   lastPrintedPhotos,
@@ -103,8 +108,25 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   onRetakeHandFrame,
   onNavigate,
 }) => {
-  const [photosAtEntry] = useState(() => frames.slice(0, takeCount).flatMap(frame =>
-    mode === 'duo' ? [frame.imageDataUrl || '', frame.guestImageDataUrl || ''] : [frame.imageDataUrl || '']));
+  const effectiveCapacity: RoomCapacity =
+    mode === 'duo'
+      ? (realtimeState?.snapshot?.maxParticipants ?? roomCapacityProp ?? 2)
+      : 2;
+  const isSquad = mode === 'duo' && effectiveCapacity === 4;
+
+  const [photosAtEntry] = useState(() =>
+    frames.slice(0, takeCount).flatMap((frame) =>
+      mode === 'duo'
+        ? [
+            frame.imageDataUrl || '',
+            frame.guestImageDataUrl ||
+              frame.guest2ImageDataUrl ||
+              frame.guest3ImageDataUrl ||
+              '',
+          ]
+        : [frame.imageDataUrl || '']
+    )
+  );
   const [printing, setPrinting] = useState(() => photosAtEntry.every(Boolean) &&
     (photosAtEntry.length !== lastPrintedPhotos?.current.length || photosAtEntry.some((photo, i) => photo !== lastPrintedPhotos?.current[i])) &&
     !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -330,6 +352,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
           })
         : await renderClassicCompositeDataUrl({
             mode,
+            roomCapacity: effectiveCapacity,
             frames: visibleFrames,
             layout,
             stripTint,
@@ -343,7 +366,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         url,
         handFrameSession
           ? `momentos-handframe-${handFrameSession.editorLayout}.png`
-          : `momentos-${mode}-${layout}.png`
+          : `momentos-${isSquad ? 'squad' : mode}-${layout}.png`
       );
       setSavedNotice(true);
       window.setTimeout(() => setSavedNotice(false), 3000);
@@ -417,7 +440,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             }}
           >
             <div>
-              <strong>🙋 Guest meminta Retake Pose #{livePrompt.frameId}</strong>
+              <strong>
+                🙋 {getParticipantRoleLabel(livePrompt.requestedBy, effectiveCapacity)} meminta Retake Pose #{livePrompt.frameId}
+              </strong>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -652,11 +677,11 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                       overflow: 'hidden',
                     }}
                   >
-                    {/* Fixed Aspect Ratio Photo Aperture (like Gambar 5!) */}
+                    {/* Fixed Aspect Ratio Photo Aperture (Duo 3:2 split, Squad 4:3 grid, Solo 4:3) */}
                     <div
                       style={{
                         width: '100%',
-                        aspectRatio: mode === 'duo' ? '3 / 2' : '4 / 3',
+                        aspectRatio: mode === 'duo' && !isSquad ? '3 / 2' : '4 / 3',
                         overflow: 'hidden',
                         background: fr.accentBg,
                         display: 'flex',
@@ -664,64 +689,202 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                         justifyContent: 'center',
                       }}
                     >
-                      {mode === 'duo' ? (
-                        <div style={{ display: 'flex', width: '100%', height: '100%' }}>
-                          <div
-                            style={{
-                              width: '50%',
-                              height: '100%',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              overflow: 'hidden',
-                              background: fr.accentBg,
-                            }}
-                          >
-                            {fr.imageDataUrl ? (
-                              <img
-                                src={fr.imageDataUrl}
-                                alt={`Host ${idx + 1}`}
-                                draggable={false}
+                      {isSquad ? (
+                        (() => {
+                          const realSquadUrls = [
+                            fr.imageDataUrl,
+                            fr.guestImageDataUrl,
+                            fr.guest2ImageDataUrl,
+                            fr.guest3ImageDataUrl,
+                          ].filter((u): u is string => Boolean(u));
+
+                          if (realSquadUrls.length === 2) {
+                            return (
+                              <div style={{ display: 'flex', width: '100%', height: '100%' }}>
+                                <img
+                                  src={realSquadUrls[0]}
+                                  alt={`Squad 1 Pose ${idx + 1}`}
+                                  draggable={false}
+                                  style={{ width: '50%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                />
+                                <img
+                                  src={realSquadUrls[1]}
+                                  alt={`Squad 2 Pose ${idx + 1}`}
+                                  draggable={false}
+                                  style={{
+                                    width: '50%',
+                                    height: '100%',
+                                    objectFit: 'cover',
+                                    display: 'block',
+                                    borderLeft: '2px solid rgba(255,255,255,0.88)',
+                                  }}
+                                />
+                              </div>
+                            );
+                          }
+
+                          if (realSquadUrls.length === 3) {
+                            return (
+                              <div
                                 style={{
+                                  display: 'grid',
+                                  gridTemplateColumns: '1fr 1fr',
+                                  gridTemplateRows: '1fr 1fr',
                                   width: '100%',
                                   height: '100%',
-                                  objectFit: 'cover',
-                                  display: 'block',
                                 }}
-                              />
-                            ) : (
-                              <span style={{ fontSize: '1.8rem' }}>{fr.hostPose}</span>
-                            )}
-                          </div>
-                          <div
-                            style={{
-                              width: '50%',
-                              height: '100%',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              overflow: 'hidden',
-                              background: '#EBF4FD',
-                              borderLeft: '2px solid rgba(255,255,255,0.85)',
-                            }}
-                          >
-                            {fr.guestImageDataUrl ? (
-                              <img
-                                src={fr.guestImageDataUrl}
-                                alt={`Guest ${idx + 1}`}
-                                draggable={false}
+                              >
+                                <img
+                                  src={realSquadUrls[0]}
+                                  alt={`Squad 1 Pose ${idx + 1}`}
+                                  draggable={false}
+                                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                />
+                                <img
+                                  src={realSquadUrls[1]}
+                                  alt={`Squad 2 Pose ${idx + 1}`}
+                                  draggable={false}
+                                  style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    objectFit: 'cover',
+                                    display: 'block',
+                                    borderLeft: '2px solid rgba(255,255,255,0.88)',
+                                  }}
+                                />
+                                <img
+                                  src={realSquadUrls[2]}
+                                  alt={`Squad 3 Pose ${idx + 1}`}
+                                  draggable={false}
+                                  style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    objectFit: 'cover',
+                                    display: 'block',
+                                    gridColumn: '1 / -1',
+                                    borderTop: '2px solid rgba(255,255,255,0.88)',
+                                  }}
+                                />
+                              </div>
+                            );
+                          }
+
+                          const slots = [
+                            { url: fr.imageDataUrl, emoji: fr.hostPose, bg: fr.accentBg },
+                            { url: fr.guestImageDataUrl, emoji: fr.guestPose, bg: '#EBF4FD' },
+                            { url: fr.guest2ImageDataUrl, emoji: '🥳✨', bg: '#ECF3ED' },
+                            { url: fr.guest3ImageDataUrl, emoji: '😎🫶', bg: '#FAF7F2' },
+                          ];
+
+                          return (
+                            <div
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: '1fr 1fr',
+                                gridTemplateRows: '1fr 1fr',
+                                width: '100%',
+                                height: '100%',
+                              }}
+                            >
+                              {slots.map((slot, sIdx) => (
+                                <div
+                                  key={sIdx}
+                                  style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    overflow: 'hidden',
+                                    background: slot.bg,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    borderLeft: sIdx % 2 === 1 ? '2px solid rgba(255,255,255,0.88)' : undefined,
+                                    borderTop: sIdx >= 2 ? '2px solid rgba(255,255,255,0.88)' : undefined,
+                                  }}
+                                >
+                                  {slot.url ? (
+                                    <img
+                                      src={slot.url}
+                                      alt={`Squad ${sIdx + 1} Pose ${idx + 1}`}
+                                      draggable={false}
+                                      style={{
+                                        width: '100%',
+                                        height: '100%',
+                                        objectFit: 'cover',
+                                        display: 'block',
+                                      }}
+                                    />
+                                  ) : (
+                                    <span style={{ fontSize: '1.35rem' }}>{slot.emoji}</span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()
+                      ) : mode === 'duo' ? (
+                        (() => {
+                          const partnerUrl =
+                            fr.guestImageDataUrl ?? fr.guest2ImageDataUrl ?? fr.guest3ImageDataUrl;
+                          return (
+                            <div style={{ display: 'flex', width: '100%', height: '100%' }}>
+                              <div
                                 style={{
-                                  width: '100%',
+                                  width: '50%',
                                   height: '100%',
-                                  objectFit: 'cover',
-                                  display: 'block',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  overflow: 'hidden',
+                                  background: fr.accentBg,
                                 }}
-                              />
-                            ) : (
-                              <span style={{ fontSize: '1.8rem' }}>{fr.guestPose}</span>
-                            )}
-                          </div>
-                        </div>
+                              >
+                                {fr.imageDataUrl ? (
+                                  <img
+                                    src={fr.imageDataUrl}
+                                    alt={`Host ${idx + 1}`}
+                                    draggable={false}
+                                    style={{
+                                      width: '100%',
+                                      height: '100%',
+                                      objectFit: 'cover',
+                                      display: 'block',
+                                    }}
+                                  />
+                                ) : (
+                                  <span style={{ fontSize: '1.8rem' }}>{fr.hostPose}</span>
+                                )}
+                              </div>
+                              <div
+                                style={{
+                                  width: '50%',
+                                  height: '100%',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  overflow: 'hidden',
+                                  background: '#EBF4FD',
+                                  borderLeft: '2px solid rgba(255,255,255,0.85)',
+                                }}
+                              >
+                                {partnerUrl ? (
+                                  <img
+                                    src={partnerUrl}
+                                    alt={`Guest ${idx + 1}`}
+                                    draggable={false}
+                                    style={{
+                                      width: '100%',
+                                      height: '100%',
+                                      objectFit: 'cover',
+                                      display: 'block',
+                                    }}
+                                  />
+                                ) : (
+                                  <span style={{ fontSize: '1.8rem' }}>{fr.guestPose}</span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()
                       ) : fr.imageDataUrl ? (
                         <img
                           src={fr.imageDataUrl}

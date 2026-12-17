@@ -1,4 +1,4 @@
-import type { BoothMode, CameraAccessoryId } from '@momentos/shared';
+import type { BoothMode, CameraAccessoryId, RoomCapacity } from '@momentos/shared';
 import type { HeadPose3D } from './trackingFilters';
 
 export interface Point { x: number; y: number }
@@ -73,6 +73,25 @@ export function flipbookCameraBoxes(width: number, height: number, mode: BoothMo
   const left = { x: 0, y: 0, width: half, height };
   const right = { ...left, x: half };
   return localOnRight ? { local: right, remote: left } : { local: left, remote: right };
+}
+
+export function classicSlotCameraBox(
+  width: number,
+  height: number,
+  mode: BoothMode,
+  roomCapacity: RoomCapacity,
+  slotIndex: number
+): CameraBox {
+  if (mode === 'solo') return { x: 0, y: 0, width, height };
+  if (roomCapacity === 4) {
+    const halfW = width / 2;
+    const halfH = height / 2;
+    const col = slotIndex % 2;
+    const row = Math.floor(slotIndex / 2);
+    return { x: col * halfW, y: row * halfH, width: halfW, height: halfH };
+  }
+  const halfW = width / 2;
+  return { x: slotIndex === 1 ? halfW : 0, y: 0, width: halfW, height };
 }
 
 export function hasCameraFrame(video: HTMLVideoElement | null): video is HTMLVideoElement {

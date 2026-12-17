@@ -12,11 +12,16 @@ interface GlassHeaderProps {
   onToggleNight: () => void;
 }
 
-const CENTER_INFO_PAGES: Array<{ id: PublicScreen; label: string }> = [
-  { id: 'how-it-works', label: 'Cara Kerja' },
-  { id: 'modes-info', label: 'Mode Solo & Duo' },
-  { id: 'studio-features', label: 'Fitur Studio' },
-  { id: 'privacy-info', label: 'Privasi' },
+type CenterNavItem =
+  | { kind: 'public'; id: PublicScreen; label: string }
+  | { kind: 'special-flipbook'; id: 'flipbook'; label: string };
+
+const CENTER_NAV_ITEMS: CenterNavItem[] = [
+  { kind: 'public', id: 'how-it-works', label: 'Cara Kerja' },
+  { kind: 'public', id: 'modes-info', label: 'Mode Solo & Duo' },
+  { kind: 'special-flipbook', id: 'flipbook', label: '✨ Flipbook Studio' },
+  { kind: 'public', id: 'studio-features', label: 'Fitur Studio' },
+  { kind: 'public', id: 'privacy-info', label: 'Privasi' },
 ];
 
 export const GlassHeader: React.FC<GlassHeaderProps> = ({
@@ -25,7 +30,7 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
   isNight,
   onToggleNight,
 }) => {
-  const navigate = (event: React.MouseEvent<HTMLAnchorElement>, page: PublicScreen) => {
+  const navigate = (event: React.MouseEvent<HTMLAnchorElement>, page: ScreenId) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     onSelectScreen(page);
@@ -41,19 +46,35 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
           </a>
         </div>
 
-        {/* TENGAH: 4 Tombol Halaman Utama */}
+        {/* TENGAH: Navigasi Utama + Flipbook Studio Highlighted di Tengah */}
         <nav className="header-center screen-nav" aria-label="Navigasi Utama">
-          {CENTER_INFO_PAGES.map((page) => (
-            <a
-              key={page.id}
-              href={publicPages[page.id].path}
-              aria-current={activeScreen === page.id ? "page" : undefined}
-              className={`nav-link-clean ${activeScreen === page.id ? 'active' : ''}`}
-              onClick={event => navigate(event, page.id)}
-            >
-              {page.label}
-            </a>
-          ))}
+          {CENTER_NAV_ITEMS.map((item) => {
+            if (item.kind === 'special-flipbook') {
+              const isActive = activeScreen === 'flipbook';
+              return (
+                <a
+                  key={item.id}
+                  href="/booth/"
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`nav-link-clean nav-link-flipbook-special ${isActive ? 'active' : ''}`}
+                  onClick={(event) => navigate(event, 'flipbook')}
+                >
+                  {item.label}
+                </a>
+              );
+            }
+            return (
+              <a
+                key={item.id}
+                href={publicPages[item.id].path}
+                aria-current={activeScreen === item.id ? 'page' : undefined}
+                className={`nav-link-clean ${activeScreen === item.id ? 'active' : ''}`}
+                onClick={(event) => navigate(event, item.id)}
+              >
+                {item.label}
+              </a>
+            );
+          })}
         </nav>
 
         {/* KANAN UJUNG: Switch Night Mode + Tombol Mulai Booth */}

@@ -83,7 +83,8 @@
 .classic-camera-viewfinder {
   position: relative;
   display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   width: 100%;
   max-width: 540px;
   overflow: hidden;
@@ -91,11 +92,41 @@
   outline: 2px solid #18181b;
   background: #09090b;
   box-shadow: 6px 6px 0 #18181b;
+  transition: max-width 180ms ease;
 }
 
 .classic-camera-viewfinder[data-duo='true'] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
   max-width: 660px;
+}
+
+.classic-camera-viewfinder[data-squad='true'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  max-width: 660px;
+}
+
+.classic-camera-cell {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.classic-camera-cell > video,
+.classic-camera-cell > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .flipbook-camera-viewport {
@@ -212,6 +243,10 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px 14px;
+}
+
+.flipbook-duo-accessories > div {
+  min-width: 0;
 }
 
 .flipbook-duo-accessories h3 {
@@ -380,8 +415,55 @@ html[data-theme='night'] .flipbook-camera-choice[aria-pressed='true'] canvas {
   top: 0;
   bottom: 0;
   width: 2px;
+  z-index: 6;
   background: rgba(255, 255, 255, 0.85);
   pointer-events: none;
+}
+
+.camera-squad-row-divider {
+  position: absolute;
+  top: calc(50% - 1px);
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 6;
+  background: rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+
+.room-capacity-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1.5px solid #18181b;
+  background: #ffffff;
+  color: #18181b;
+}
+
+.room-capacity-switcher button {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-family: var(--primitive-font-body);
+  font-size: 0.76rem;
+  font-weight: 700;
+  background: transparent;
+  color: #18181b;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.room-capacity-switcher button[aria-pressed='true'] {
+  background: #bc4374;
+  color: #ffffff;
+}
+
+.room-capacity-switcher button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 @media (max-width: 700px) {

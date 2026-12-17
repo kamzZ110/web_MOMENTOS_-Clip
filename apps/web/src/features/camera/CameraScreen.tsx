@@ -1,15 +1,19 @@
 import { ClassicProgress } from '../../components/StudioProgress';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   PHOTO_FILTER_PRESETS,
   DEFAULT_CLASSIC_CAMERA_EFFECTS,
+  PARTICIPANT_ROLES,
+  getParticipantRoleLabel,
   updateClassicCameraEffects,
   type BoothMode,
   type CameraAccessoryId,
   type CameraPermissionState,
   type CapturedFrame,
   type ClassicCameraEffectChange,
+  type ParticipantRole,
   type PhotoFilterId,
+  type RoomCapacity,
   type ScreenId,
   type TemplateLayoutId,
 } from '@momentos/shared';
@@ -27,7 +31,7 @@ import {
   realtimeClient,
   type RealtimeClientState,
 } from '../../lib/realtimeClient';
-import { flipbookCameraBoxes, hasCameraFrame } from '../../lib/cameraAccessories';
+import { classicSlotCameraBox, hasCameraFrame } from '../../lib/cameraAccessories';
 import { prefersReducedMotion } from '../../lib/trackingFilters';
 import { CameraChoice } from '../flipbook/CameraChoice';
 import { CameraAccessoryRail } from '../flipbook/CameraAccessoryPanel';
@@ -36,6 +40,8 @@ import { useFaceAccessoryTracking } from '../flipbook/useFaceAccessoryTracking';
 
 interface CameraScreenProps {
   mode: BoothMode;
+  roomCapacity?: RoomCapacity;
+  onChangeRoomCapacity?: (capacity: RoomCapacity) => void;
   isNight?: boolean;
   takeCount: number;
   onChangeTakeCount: (count: number) => void;
@@ -49,14 +55,71 @@ interface CameraScreenProps {
   onCaptureFrame: (
     frameIndex: number,
     dataUrl: string,
-    targetRole?: 'host' | 'guest'
+    targetRole?: ParticipantRole
   ) => void;
   realtimeState?: RealtimeClientState;
   onNavigate: (screen: ScreenId) => void;
 }
 
+const SLOT_PLACEHOLDER_BG: Record<ParticipantRole, string> = {
+  host: '#FCEEF3',
+  guest: '#EBF4FD',
+  guest2: '#ECF3ED',
+  guest3: '#FAF7F2',
+};
+
+const SLOT_PLACEHOLDER_EMOJI: Record<ParticipantRole, string> = {
+  host: '😊✌️',
+  guest: '😄🫶',
+  guest2: '🥳✨',
+  guest3: '😎🌸',
+};
+
+function getFramePhotoForRole(frame: CapturedFrame | undefined, role: ParticipantRole): string | undefined {
+  if (!frame) return undefined;
+  if (role === 'host') return frame.imageDataUrl;
+  if (role === 'guest') return frame.guestImageDataUrl;
+  if (role === 'guest2') return frame.guest2ImageDataUrl;
+  return frame.guest3ImageDataUrl;
+}
+
+const RemoteSlotVideo: React.FC<{
+  videoRef: React.MutableRefObject<HTMLVideoElement | null>;
+  stream: MediaStream | null;
+  label: string;
+  filterCss: string;
+}> = ({ videoRef, stream, label, filterCss }) => {
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.srcObject = stream;
+    if (stream) {
+      void el.play().catch(() => {});
+    }
+    return () => {
+      if (el.srcObject) el.srcObject = null;
+    };
+  }, [stream, videoRef]);
+
+  return (
+    <video
+      ref={videoRef}
+      aria-label={`Kamera ${label}`}
+      autoPlay
+      playsInline
+      muted
+      style={{
+        filter: filterCss,
+        transition: 'filter 0.2s ease',
+      }}
+    />
+  );
+};
+
 export const CameraScreen: React.FC<CameraScreenProps> = ({
   mode,
+  roomCapacity: roomCapacityProp = 2,
+  onChangeRoomCapacity,
   isNight = false,
   takeCount,
   onChangeTakeCount,
@@ -100,39 +163,124 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   }, [takeCount]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRefA = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRefB = useRef<HTMLVideoElement | null>(null);
+  const remoteVideoRefC = useRef<HTMLVideoElement | null>(null);
   const effectsCanvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const lastHandledAttemptRef = useRef<string | null>(null);
 
   const activeFilterCss = getCssFilterById(selectedFilter);
   const isDuo = mode === 'duo';
-  const frameSize = classicFrameSize(mode);
-  const activeRole = isDuo ? realtimeState?.role ?? 'host' : 'host';
-  const remoteRole = activeRole === 'guest' ? 'host' : 'guest';
   const liveSnapshot = realtimeState?.snapshot;
+  const roomCapacity: RoomCapacity = isDuo
+    ? (liveSnapshot?.maxParticipants ?? roomCapacityProp ?? 2)
+    : 2;
+  const isSquad = isDuo && roomCapacity === 4;
+  const frameSize = classicFrameSize(mode, roomCapacity);
+  const activeRole: ParticipantRole = isDuo ? realtimeState?.role ?? 'host' : 'host';
   const canSetDuoEffects = activeRole === 'host';
   const activeDuoEffects = liveSnapshot?.mode === 'duo'
     ? liveSnapshot.classicCameraEffects ?? DEFAULT_CLASSIC_CAMERA_EFFECTS
     : localDuoEffects;
-  const localAccessory = isDuo ? activeDuoEffects.accessories[activeRole] : soloAccessory;
-  const remoteAccessory = isDuo ? activeDuoEffects.accessories[remoteRole] : 'none';
+
+  // Compute canonical ordered slots so switching Duo (2) <-> Squad (4) NEVER breaks layout
+  const visibleSlots: readonly ParticipantRole[] = useMemo(() => {
+    if (!isDuo) return ['host'] as const;
+    if (roomCapacity === 4) return PARTICIPANT_ROLES;
+    const connectedGuestRole =
+      activeRole !== 'host'
+        ? activeRole
+        : liveSnapshot?.participants.find((p) => p.role !== 'host' && p.connected)?.role ?? 'guest';
+    return ['host', connectedGuestRole] as const;
+  }, [isDuo, roomCapacity, activeRole, liveSnapshot?.participants]);
+
+  const otherRoles = useMemo(
+    () => visibleSlots.filter((r) => r !== activeRole),
+    [visibleSlots, activeRole]
+  );
+
+  const remoteStreamsMap = realtimeState?.remoteStreams ?? {};
+  const getRemoteStreamForRole = (role: ParticipantRole): MediaStream | null => {
+    if (remoteStreamsMap[role]) return remoteStreamsMap[role] ?? null;
+    // Fallback for legacy single remoteStream in 2-person rooms
+    if (roomCapacity === 2 && role !== activeRole && realtimeState?.remoteStream) {
+      return realtimeState.remoteStream;
+    }
+    return null;
+  };
+
+  const remoteRoleA = otherRoles[0];
+  const remoteRoleB = otherRoles[1];
+  const remoteRoleC = otherRoles[2];
+
+  const remoteStreamA = remoteRoleA ? getRemoteStreamForRole(remoteRoleA) : null;
+  const remoteStreamB = remoteRoleB ? getRemoteStreamForRole(remoteRoleB) : null;
+  const remoteStreamC = remoteRoleC ? getRemoteStreamForRole(remoteRoleC) : null;
+
+  const localAccessory = isDuo
+    ? activeDuoEffects.accessories[activeRole] ?? 'none'
+    : soloAccessory;
+  const remoteAccA = remoteRoleA ? activeDuoEffects.accessories[remoteRoleA] ?? 'none' : 'none';
+  const remoteAccB = remoteRoleB ? activeDuoEffects.accessories[remoteRoleB] ?? 'none' : 'none';
+  const remoteAccC = remoteRoleC ? activeDuoEffects.accessories[remoteRoleC] ?? 'none' : 'none';
+
   const busy = countdown !== null || isAutoBursting;
-  const remoteStream = realtimeState?.remoteStream ?? null;
   const canTrack = permissionState === 'granted' && !useSimulation;
+
   const localTracking = useFaceAccessoryTracking(videoRef, canTrack && localAccessory !== 'none');
-  const remoteTracking = useFaceAccessoryTracking(remoteVideoRef, Boolean(remoteStream) && remoteAccessory !== 'none', remoteStream);
-  const waitingForAccessory = canTrack && localAccessory !== 'none' && localTracking.status === 'loading';
-  const showCameraEffects = (canTrack && localAccessory !== 'none') ||
-    (Boolean(remoteStream) && remoteAccessory !== 'none');
-  const syncedRemotePhoto = activeRole === 'guest' ? frames[currentShot]?.imageDataUrl : frames[currentShot]?.guestImageDataUrl;
+  const remoteTrackA = useFaceAccessoryTracking(
+    remoteVideoRefA,
+    Boolean(remoteStreamA) && remoteAccA !== 'none',
+    remoteStreamA
+  );
+  const remoteTrackB = useFaceAccessoryTracking(
+    remoteVideoRefB,
+    Boolean(remoteStreamB) && remoteAccB !== 'none',
+    remoteStreamB
+  );
+  const remoteTrackC = useFaceAccessoryTracking(
+    remoteVideoRefC,
+    Boolean(remoteStreamC) && remoteAccC !== 'none',
+    remoteStreamC
+  );
+
+  const waitingForAccessory =
+    canTrack && localAccessory !== 'none' && localTracking.status === 'loading';
+
+  const showCameraEffects =
+    (canTrack && localAccessory !== 'none') ||
+    (Boolean(remoteStreamA) && remoteAccA !== 'none') ||
+    (Boolean(remoteStreamB) && remoteAccB !== 'none') ||
+    (Boolean(remoteStreamC) && remoteAccC !== 'none');
+
   const roomCode = liveSnapshot?.code ?? '';
-  const bothConnected = liveSnapshot?.participants.length === 2 && liveSnapshot.participants.every(p => p.connected);
+  const connectedParticipants = liveSnapshot?.participants.filter((p) => p.connected) ?? [];
+  const connectedCount = connectedParticipants.length;
+  const connectedRoleSet = new Set<ParticipantRole>(connectedParticipants.map((p) => p.role));
+  const readyToSnapRoom =
+    connectedRoleSet.has('host') && connectedParticipants.some((p) => p.role !== 'host');
+
   const prompt = liveSnapshot?.retakePrompt;
   const photo = frames[currentShot];
-  const myPhoto = isDuo && activeRole === 'guest' ? photo?.guestImageDataUrl : photo?.imageDataUrl;
+  const myPhoto = isDuo ? getFramePhotoForRole(photo, activeRole) : photo?.imageDataUrl;
   const retakesLeft = Math.max(0, 3 - (photo?.retakeCount ?? 0));
   const approved = isDuo && prompt?.status === 'approved' && prompt.frameId === currentShot + 1;
+
+  const isCurrentPoseComplete = useMemo(() => {
+    if (!photo?.imageDataUrl) return false;
+    if (!isDuo) return true;
+    const activeGuestRoles = connectedParticipants
+      .map((p) => p.role)
+      .filter((r) => r !== 'host');
+    if (activeGuestRoles.length === 0) {
+      return Boolean(
+        photo.guestImageDataUrl || photo.guest2ImageDataUrl || photo.guest3ImageDataUrl
+      );
+    }
+    return activeGuestRoles.every((r) => Boolean(getFramePhotoForRole(photo, r)));
+  }, [photo, isDuo, connectedParticipants]);
+
   useEffect(() => {
     if (isDuo && prompt && prompt.status !== 'rejected') setCurrentShot(prompt.frameId - 1);
   }, [isDuo, prompt?.requestId, prompt?.status]);
@@ -141,6 +289,22 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     if (!canSetDuoEffects && (change.overlay !== undefined || change.accessory?.role !== activeRole)) return;
     if (liveSnapshot?.mode === 'duo') realtimeClient.syncConfig({ classicCameraEffect: change });
     else setLocalDuoEffects((current) => updateClassicCameraEffects(current, change));
+  };
+
+  const handleSwitchCapacity = (nextCap: RoomCapacity) => {
+    if (!isDuo || activeRole !== 'host' || busy || nextCap === roomCapacity) return;
+    if (onChangeRoomCapacity) {
+      onChangeRoomCapacity(nextCap);
+    } else {
+      realtimeClient.syncConfig({ maxParticipants: nextCap });
+    }
+  };
+
+  const handleLeaveOrSwitchMode = () => {
+    if (isDuo && liveSnapshot) {
+      realtimeClient.leaveRoom();
+    }
+    onNavigate('room');
   };
 
   const shareInviteUrl =
@@ -186,7 +350,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
       }
     };
 
-    initCamera();
+    void initCamera();
 
     return () => {
       active = false;
@@ -194,49 +358,112 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
       streamRef.current = null;
       realtimeClient.attachLocalStream(null);
     };
-  }, [permissionState, useSimulation, selectedDeviceId]);
-
-  useEffect(() => {
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = remoteStream;
-      if (remoteStream) {
-        void remoteVideoRef.current.play().catch(() => {});
-      }
-    }
-  }, [remoteStream, isDuo, permissionState]);
+  }, [permissionState, useSimulation, selectedDeviceId, isDuo]);
 
   useEffect(() => {
     if (!showCameraEffects) return;
     const ctx = effectsCanvasRef.current?.getContext('2d');
     if (!ctx) return;
-    const boxes = flipbookCameraBoxes(frameSize.width, frameSize.height, mode, isDuo && activeRole === 'guest');
     const reduced = prefersReducedMotion();
-    let frame = 0;
+    let rafId = 0;
+
     const draw = (timeMs: number) => {
       ctx.clearRect(0, 0, frameSize.width, frameSize.height);
-      const local = videoRef.current;
-      const remote = remoteVideoRef.current;
-      drawClassicPhotoEffects(ctx, boxes.local, {
-        accessory: { id: localAccessory, face: localTracking.getFaces(timeMs), timeMs, reducedMotion: reduced } }, hasCameraFrame(local) ? local : undefined, mirror);
-      if (boxes.remote && (remoteStream || !syncedRemotePhoto)) {
-        drawClassicPhotoEffects(ctx, boxes.remote, {
-          accessory: { id: remoteAccessory, face: remoteTracking.getFaces(timeMs), timeMs, reducedMotion: reduced } }, hasCameraFrame(remote) ? remote : undefined);
+      const mySlotIdx = Math.max(0, visibleSlots.indexOf(activeRole));
+      const localBox = classicSlotCameraBox(
+        frameSize.width,
+        frameSize.height,
+        mode,
+        roomCapacity,
+        mySlotIdx
+      );
+      const localEl = videoRef.current;
+      if (localAccessory !== 'none') {
+        drawClassicPhotoEffects(
+          ctx,
+          localBox,
+          {
+            accessory: {
+              id: localAccessory,
+              face: localTracking.getFaces(timeMs),
+              timeMs,
+              reducedMotion: reduced,
+            },
+          },
+          hasCameraFrame(localEl) ? localEl : undefined,
+          mirror
+        );
       }
-      if ((canTrack && localAccessory !== 'none') || (remoteStream && remoteAccessory !== 'none')) {
-        frame = window.requestAnimationFrame(draw);
+
+      const remoteEntries = [
+        { role: remoteRoleA, stream: remoteStreamA, acc: remoteAccA, ref: remoteVideoRefA, track: remoteTrackA },
+        { role: remoteRoleB, stream: remoteStreamB, acc: remoteAccB, ref: remoteVideoRefB, track: remoteTrackB },
+        { role: remoteRoleC, stream: remoteStreamC, acc: remoteAccC, ref: remoteVideoRefC, track: remoteTrackC },
+      ];
+
+      for (const entry of remoteEntries) {
+        if (!entry.role || !entry.stream || entry.acc === 'none') continue;
+        const slotIdx = visibleSlots.indexOf(entry.role);
+        if (slotIdx < 0) continue;
+        const box = classicSlotCameraBox(
+          frameSize.width,
+          frameSize.height,
+          mode,
+          roomCapacity,
+          slotIdx
+        );
+        const remoteEl = entry.ref.current;
+        drawClassicPhotoEffects(
+          ctx,
+          box,
+          {
+            accessory: {
+              id: entry.acc,
+              face: entry.track.getFaces(timeMs),
+              timeMs,
+              reducedMotion: reduced,
+            },
+          },
+          hasCameraFrame(remoteEl) ? remoteEl : undefined
+        );
       }
+
+      rafId = window.requestAnimationFrame(draw);
     };
-    frame = window.requestAnimationFrame(draw);
-    return () => window.cancelAnimationFrame(frame);
-  }, [showCameraEffects, canTrack, mode, isDuo, frameSize.width, frameSize.height, activeRole, currentShot, localAccessory, remoteAccessory,
-    localTracking.getFaces, remoteTracking.getFaces, mirror, remoteStream, syncedRemotePhoto]);
+
+    rafId = window.requestAnimationFrame(draw);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    showCameraEffects,
+    mode,
+    roomCapacity,
+    frameSize.width,
+    frameSize.height,
+    visibleSlots,
+    activeRole,
+    localAccessory,
+    remoteRoleA,
+    remoteRoleB,
+    remoteRoleC,
+    remoteStreamA,
+    remoteStreamB,
+    remoteStreamC,
+    remoteAccA,
+    remoteAccB,
+    remoteAccC,
+    localTracking.getFaces,
+    remoteTrackA.getFaces,
+    remoteTrackB.getFaces,
+    remoteTrackC.getFaces,
+    mirror,
+  ]);
 
   const [captureError, setCaptureError] = useState<string | null>(null);
 
   const performSnapAtIndex = (slotIdx: number) => {
     const targetFrame = frames[slotIdx];
     const width = isDuo ? frameSize.width / 2 : frameSize.width;
-    const height = frameSize.height;
+    const height = isSquad ? frameSize.height / 2 : frameSize.height;
     let dataUrl = '';
 
     if (!useSimulation && hasCameraFrame(videoRef.current)) {
@@ -256,12 +483,14 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
       });
     } else if (useSimulation && targetFrame) {
       dataUrl = createSimulatedPoseDataUrl(
-        activeRole === 'guest' ? targetFrame.guestPose : targetFrame.hostPose,
-        `${targetFrame.label} (${activeRole.toUpperCase()})`,
-        activeRole === 'guest' ? '#EBF4FD' : targetFrame.accentBg,
+        activeRole === 'host'
+          ? targetFrame.hostPose
+          : SLOT_PLACEHOLDER_EMOJI[activeRole] ?? targetFrame.guestPose,
+        `${targetFrame.label} (${getParticipantRoleLabel(activeRole, roomCapacity).toUpperCase()})`,
+        SLOT_PLACEHOLDER_BG[activeRole] ?? targetFrame.accentBg,
         'none',
         width,
-        height,
+        height
       );
     }
 
@@ -278,7 +507,16 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
 
   useEffect(() => {
     const sched = realtimeState?.lastScheduledCountdown;
-    if (!isDuo || !sched || (realtimeState?.transport === 'websocket' && liveSnapshot?.countdown?.attemptId !== sched.attemptId) || (sched.retakeRole && sched.retakeRole !== activeRole) || sched.attemptId === lastHandledAttemptRef.current) return;
+    if (
+      !isDuo ||
+      !sched ||
+      (realtimeState?.transport === 'websocket' &&
+        liveSnapshot?.countdown?.attemptId !== sched.attemptId) ||
+      (sched.retakeRole && sched.retakeRole !== activeRole) ||
+      sched.attemptId === lastHandledAttemptRef.current
+    ) {
+      return;
+    }
     lastHandledAttemptRef.current = sched.attemptId;
 
     const targetIdx = Math.max(0, Math.min(takeCount - 1, sched.takeNumber - 1));
@@ -323,7 +561,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     let remaining: number = countdownSec;
     setCountdown(remaining);
 
-    const tick = localTimer.current = window.setInterval(() => {
+    const tick = (localTimer.current = window.setInterval(() => {
       remaining -= 1;
       if (remaining > 0) {
         setCountdown(remaining);
@@ -332,11 +570,11 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
         setCountdown(null);
         performSnapAtIndex(targetIndex);
       }
-    }, stepMs);
+    }, stepMs));
   };
 
   const burstTimers = useRef<number[]>([]);
-  useEffect(() => () => burstTimers.current.forEach(timer => window.clearTimeout(timer)), []);
+  useEffect(() => () => burstTimers.current.forEach((timer) => window.clearTimeout(timer)), []);
   const after = (callback: () => void, delay: number) => {
     burstTimers.current.push(window.setTimeout(callback, delay));
   };
@@ -385,12 +623,180 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     .slice(0, takeCount)
     .filter((f) => Boolean(f.imageDataUrl)).length;
 
+  const getRemoteVideoRefForRole = (role: ParticipantRole): React.MutableRefObject<HTMLVideoElement | null> => {
+    if (role === remoteRoleA) return remoteVideoRefA;
+    if (role === remoteRoleB) return remoteVideoRefB;
+    return remoteVideoRefC;
+  };
+
+  const renderSlotTile = (slotRole: ParticipantRole, slotIdx: number) => {
+    const isLocal = slotRole === activeRole;
+    const roleLabel = getParticipantRoleLabel(slotRole, roomCapacity);
+    const isRoleConnected = isLocal || connectedRoleSet.has(slotRole);
+    const remoteStreamForSlot = isLocal ? null : getRemoteStreamForRole(slotRole);
+    const syncedSlotPhoto = isLocal ? undefined : getFramePhotoForRole(frames[currentShot], slotRole);
+
+    if (isLocal) {
+      return (
+        <div
+          key={slotRole}
+          className={`classic-camera-cell ${useSimulation ? 'surface-light' : ''}`}
+          style={{
+            background: useSimulation ? SLOT_PLACEHOLDER_BG[slotRole] : '#09090B',
+          }}
+        >
+          {isDuo && (
+            <span
+              style={{
+                position: 'absolute',
+                top: 10,
+                left: 10,
+                zIndex: 8,
+                background: 'rgba(24,24,27,0.78)',
+                color: '#FFFFFF',
+                fontSize: '0.68rem',
+                fontWeight: 800,
+                padding: '3px 9px',
+                borderRadius: 999,
+              }}
+            >
+              {roleLabel.toUpperCase()} (KAMU)
+            </span>
+          )}
+
+          {!useSimulation ? (
+            <video
+              ref={videoRef}
+              aria-label={isDuo ? `Kamera ${roleLabel}` : 'Kamera kamu'}
+              autoPlay
+              playsInline
+              muted
+              style={{
+                transform: mirror ? 'scaleX(-1)' : 'none',
+                filter: activeFilterCss,
+                transition: 'filter 0.2s ease',
+              }}
+            />
+          ) : (
+            <div
+              style={{
+                textAlign: 'center',
+                filter: activeFilterCss,
+                padding: 16,
+              }}
+            >
+              <div style={{ fontSize: isSquad ? '3rem' : '4.4rem', marginBottom: 6 }}>
+                {(slotRole === 'host'
+                  ? frames[currentShot]?.hostPose
+                  : SLOT_PLACEHOLDER_EMOJI[slotRole]) ?? '😊✌️'}
+              </div>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#18181B' }}>
+                {isDuo ? `Kamera ${roleLabel} (Simulasi)` : 'Kamera Simulasi'}
+              </div>
+            </div>
+          )}
+
+          {roomCode && (
+            <DuoVoiceControls
+              key={roomCode}
+              remoteAudio={realtimeState?.remoteAudioStream ?? null}
+              remoteAudios={realtimeState?.remoteAudioStreams}
+            />
+          )}
+        </div>
+      );
+    }
+
+    const badgePositionStyle: React.CSSProperties =
+      slotIdx % 2 === 1 ? { top: 10, right: 10 } : { top: 10, left: 10 };
+
+    return (
+      <div
+        key={slotRole}
+        className={`classic-camera-cell ${!remoteStreamForSlot ? 'surface-light' : ''}`}
+        style={{
+          background: remoteStreamForSlot ? '#09090B' : SLOT_PLACEHOLDER_BG[slotRole],
+        }}
+      >
+        <span
+          style={{
+            position: 'absolute',
+            ...badgePositionStyle,
+            zIndex: 8,
+            background: remoteStreamForSlot
+              ? 'rgba(21, 128, 61, 0.88)'
+              : isRoleConnected
+              ? 'rgba(37, 99, 235, 0.85)'
+              : 'rgba(24, 24, 27, 0.72)',
+            color: '#FFFFFF',
+            fontSize: '0.66rem',
+            fontWeight: 800,
+            padding: '3px 9px',
+            borderRadius: 999,
+          }}
+        >
+          {roleLabel.toUpperCase()}
+          {remoteStreamForSlot
+            ? ' • LIVE'
+            : isRoleConnected
+            ? ' • TERHUBUNG'
+            : syncedSlotPhoto
+            ? ' • FOTO TERSIMPAN'
+            : ''}
+        </span>
+
+        {remoteStreamForSlot ? (
+          <RemoteSlotVideo
+            videoRef={getRemoteVideoRefForRole(slotRole)}
+            stream={remoteStreamForSlot}
+            label={roleLabel}
+            filterCss={activeFilterCss}
+          />
+        ) : syncedSlotPhoto && isRoleConnected ? (
+          <img
+            src={syncedSlotPhoto}
+            alt={`Foto ${roleLabel}`}
+            style={{ filter: activeFilterCss }}
+          />
+        ) : (
+          <div
+            style={{
+              textAlign: 'center',
+              padding: isSquad ? 12 : 20,
+              filter: activeFilterCss,
+            }}
+          >
+            <div style={{ fontSize: isSquad ? '2.6rem' : '4.1rem', marginBottom: 6 }}>
+              {SLOT_PLACEHOLDER_EMOJI[slotRole]}
+            </div>
+            <div style={{ fontSize: isSquad ? '0.76rem' : '0.82rem', fontWeight: 700, color: '#18181B' }}>
+              {isRoleConnected
+                ? `Menghubungkan kamera ${roleLabel}…`
+                : `Menunggu ${roleLabel} masuk…`}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const accessoryRolesToRender: readonly ParticipantRole[] = useMemo(() => {
+    if (!isDuo) return ['host'] as const;
+    if (activeRole !== 'host') return [activeRole] as const;
+    return visibleSlots;
+  }, [isDuo, activeRole, visibleSlots]);
+
   return (
     <div className="page-stack" style={{ maxWidth: 1080, margin: '0 auto' }}>
       <section>
-        <ClassicProgress current="camera" onSelect={onNavigate} disabled={busy} canOpenResults={canOpenResults} />
+        <ClassicProgress
+          current="camera"
+          onSelect={onNavigate}
+          disabled={busy}
+          canOpenResults={canOpenResults}
+        />
 
-        {/* Minimal Header Bar above Viewfinder (No Webcam/Simulasi toggle!) */}
+        {/* Clean Header Bar above Viewfinder + Live 2/4 Orang Switcher + Explicit Leave Room */}
         <div
           style={{
             display: 'flex',
@@ -401,21 +807,66 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
             marginBottom: 14,
           }}
         >
-          <button
-            type="button"
-            className="btn btn-lift"
-            style={{ minHeight: 36, padding: '6px 14px', fontSize: '0.8rem' }}
-            onClick={() => onNavigate('room')}
-          >
-            Ganti Mode
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-lift"
+              style={{
+                minHeight: 36,
+                padding: '6px 14px',
+                fontSize: '0.8rem',
+                ...(isDuo && liveSnapshot
+                  ? { borderColor: '#B91C1C', color: '#B91C1C', background: '#FFF5F5' }
+                  : {}),
+              }}
+              disabled={busy}
+              onClick={handleLeaveOrSwitchMode}
+            >
+              {isDuo && liveSnapshot ? '🚪 Keluar Room' : 'Ganti Mode'}
+            </button>
+
+            {isDuo && liveSnapshot && activeRole === 'host' && (
+              <div
+                className="room-capacity-switcher"
+                role="group"
+                aria-label="Ubah mode jumlah orang di dalam room"
+              >
+                <button
+                  type="button"
+                  aria-pressed={roomCapacity === 2}
+                  disabled={busy || connectedCount > 2}
+                  title={
+                    connectedCount > 2
+                      ? `Tidak bisa ubah ke 2 orang saat ada ${connectedCount} peserta aktif di room`
+                      : 'Switch ke Mode Duo (2 Orang)'
+                  }
+                  onClick={() => handleSwitchCapacity(2)}
+                >
+                  👥 2 Orang (Duo)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={roomCapacity === 4}
+                  disabled={busy}
+                  title="Switch ke Mode Squad (4 Orang)"
+                  onClick={() => handleSwitchCapacity(4)}
+                >
+                  👨‍👩‍👧‍👦 4 Orang (Squad)
+                </button>
+              </div>
+            )}
+          </div>
 
           <div
             className="pill-tag"
             style={{ fontSize: '0.78rem', fontWeight: 800 }}
           >
-            {mode === 'duo' ? '👥 Mode Duo' : '👤 Mode Solo'} · Pose{' '}
-            {currentShot + 1}/{takeCount} ({capturedCount} tersimpan)
+            {isDuo
+              ? isSquad
+                ? `👨‍👩‍👧‍👦 Mode Squad (${connectedCount}/4 Online)`
+                : `👥 Mode Duo (${connectedCount}/2 Online)`
+              : '👤 Mode Solo'}{' '}
+            · Pose {currentShot + 1}/{takeCount} ({capturedCount} tersimpan)
           </div>
 
           {devices.length > 1 && !useSimulation && (
@@ -504,10 +955,12 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
         ) : (
           <div className="flipbook-camera-layout classic-camera-layout">
             <div className="flipbook-camera-stage">
-              {/* Centered Rounded Viewfinder */}
+              {/* Centered Rounded Viewfinder (Smoothly switches Solo 1x1, Duo 1x2, Squad 2x2) */}
               <div
-                className="classic-camera-viewfinder" data-duo={isDuo}
-                style={{ aspectRatio: frameSize.width + ' / ' + frameSize.height }}
+                className="classic-camera-viewfinder"
+                data-duo={isDuo && !isSquad}
+                data-squad={isSquad}
+                style={{ aspectRatio: `${frameSize.width} / ${frameSize.height}` }}
               >
                 {flashActive && (
                   <div
@@ -551,156 +1004,26 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                   </div>
                 )}
 
-                {/* Primary Host / Solo Camera Feed */}
-                <div
-                  className={useSimulation ? 'surface-light' : undefined}
-                  style={{
-                    position: 'relative',
-                    order: isDuo && activeRole === 'guest' ? 1 : 0,
-                    background: useSimulation ? '#FCEEF3' : '#09090B',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {mode === 'duo' && (
-                    <span
-                      style={{
-                        position: 'absolute',
-                        top: 12,
-                        left: 12,
-                        zIndex: 5,
-                        background: 'rgba(24,24,27,0.75)',
-                        color: '#FFFFFF',
-                        fontSize: '0.68rem',
-                        fontWeight: 800,
-                        padding: '3px 9px',
-                        borderRadius: 999,
-                      }}
-                    >
-                      {activeRole.toUpperCase()}
-                    </span>
-                  )}
-
-                  {!useSimulation ? (
-                    <video
-                      ref={videoRef}
-                      aria-label={isDuo ? "Kamera " + activeRole : "Kamera kamu"}
-                      autoPlay
-                      playsInline
-                      muted
-                      style={{
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'cover',
-                        transform: mirror ? 'scaleX(-1)' : 'none',
-                        filter: activeFilterCss,
-                        transition: 'filter 0.2s ease',
-                      }}
-                    />
-                  ) : (
-                    <div
-                      style={{
-                        textAlign: 'center',
-                        filter: activeFilterCss,
-                        padding: 20,
-                      }}
-                    >
-                      <div style={{ fontSize: '4.6rem', marginBottom: 8 }}>
-                        {(activeRole === 'guest' ? frames[currentShot]?.guestPose : frames[currentShot]?.hostPose) ?? '😊✌️'}
-                      </div>
-                      <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#18181B' }}>
-                        {mode === 'duo' ? 'Kamera ' + activeRole + ' (Simulasi)' : 'Kamera Simulasi'}
-                      </div>
-                    </div>
-                  )}
-                  {roomCode && <DuoVoiceControls key={roomCode} remoteAudio={realtimeState?.remoteAudioStream ?? null} />}
-                </div>
-
-                {/* Partner Split Feed in Duo Mode */}
-                {mode === 'duo' && (
-                  <div
-                    className={!remoteStream ? 'surface-light' : undefined}
-                    style={{
-                      position: 'relative',
-                      order: activeRole === 'guest' ? 0 : 1,
-                      background: remoteStream ? '#09090B' : '#EBF4FD',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <span
-                      style={{
-                        position: 'absolute',
-                        top: 12,
-                        right: 12,
-                        zIndex: 5,
-                        background: 'rgba(24,24,27,0.75)',
-                        color: '#FFFFFF',
-                        fontSize: '0.68rem',
-                        fontWeight: 800,
-                        padding: '3px 9px',
-                        borderRadius: 999,
-                      }}
-                    >
-                      {remoteRole.toUpperCase() + (remoteStream ? ' LIVE' : syncedRemotePhoto ? ' TERSINKRON' : '')}
-                    </span>
-
-                    {remoteStream ? (
-                      <video
-                        ref={remoteVideoRef}
-                        aria-label={"Kamera " + remoteRole}
-                        autoPlay
-                        playsInline
-                        muted
-                        style={{
-                          width: '100%',
-                          height: '100%',
-                          objectFit: 'cover',
-                          filter: activeFilterCss,
-                        }}
-                      />
-                    ) : syncedRemotePhoto ? (
-                      <img
-                        src={syncedRemotePhoto}
-                        alt={"Foto " + remoteRole}
-                        style={{
-                          width: '100%',
-                          height: '100%',
-                          objectFit: 'cover',
-                        }}
-                      />
-                    ) : (
-                      <div
-                        style={{
-                          textAlign: 'center',
-                          padding: 20,
-                          filter: activeFilterCss,
-                        }}
-                      >
-                        <div style={{ fontSize: '4.4rem', marginBottom: 8 }}>
-                          {(remoteRole === 'host' ? frames[currentShot]?.hostPose : frames[currentShot]?.guestPose) ?? '😄🫶'}
-                        </div>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#18181B' }}>
-                          Menunggu kamera {remoteRole}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                {visibleSlots.map((slotRole, idx) => renderSlotTile(slotRole, idx))}
 
                 {isDuo && <span className="camera-duo-divider" aria-hidden="true" />}
+                {isSquad && <span className="camera-squad-row-divider" aria-hidden="true" />}
                 {showCameraEffects && (
-                  <canvas ref={effectsCanvasRef} className="flipbook-preview-effects"
-                    width={frameSize.width} height={frameSize.height} aria-hidden="true" />
+                  <canvas
+                    ref={effectsCanvasRef}
+                    className="flipbook-preview-effects"
+                    width={frameSize.width}
+                    height={frameSize.height}
+                    aria-hidden="true"
+                  />
                 )}
-
               </div>
 
-              <fieldset className="classic-camera-take-options" aria-label="Timer dan jumlah pose" disabled={busy}>
+              <fieldset
+                className="classic-camera-take-options"
+                aria-label="Timer dan jumlah pose"
+                disabled={busy || (isDuo && activeRole !== 'host')}
+              >
                 {([3, 5] as const).map((sec) => (
                   <button
                     key={sec}
@@ -827,98 +1150,177 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
 
               {localAccessory !== 'none' && (
                 <p className="text-muted classic-camera-status" role="status">
-                  {!canTrack ? 'Aksesori wajah tersedia saat kamera aktif.'
-                    : waitingForAccessory ? (isDuo ? 'Pelacakan wajah masih dimuat. Foto memakai efek yang sudah terlihat.' : 'Menyiapkan pelacakan wajah.')
-                    : localTracking.status === 'unavailable' ? 'Pelacakan wajah belum tersedia.'
-                    : localTracking.status === 'searching' ? 'Arahkan wajah ke kamera untuk melihat aksesori.'
+                  {!canTrack
+                    ? 'Aksesori wajah tersedia saat kamera aktif.'
+                    : waitingForAccessory
+                    ? isDuo
+                      ? 'Pelacakan wajah masih dimuat. Foto memakai efek yang sudah terlihat.'
+                      : 'Menyiapkan pelacakan wajah.'
+                    : localTracking.status === 'unavailable'
+                    ? 'Pelacakan wajah belum tersedia.'
+                    : localTracking.status === 'searching'
+                    ? 'Arahkan wajah ke kamera untuk melihat aksesori.'
                     : 'Aksesori wajah aktif.'}
                 </p>
               )}
-              <fieldset className="flipbook-camera-accessories" aria-label="Aksesori Kamera" disabled={busy}>
+
+              <fieldset
+                className="flipbook-camera-accessories"
+                aria-label="Aksesori Kamera"
+                disabled={busy}
+              >
                 <h2>Aksesori</h2>
                 {isDuo ? (
-                  <div className="flipbook-duo-accessories">
-                    {(['host', 'guest'] as const).map((role) => (
-                      <div key={role}>
-                        <h3>{role === 'host' ? 'Host' : 'Guest'}</h3>
-                        <CameraAccessoryRail label={'Aksesori ' + role} selected={activeDuoEffects.accessories[role]}
-                          disabled={!canSetDuoEffects && role !== activeRole}
-                          onSelect={(id) => applyDuoEffect({ accessory: { role, id } })} />
-                      </div>
-                    ))}
-                  </div>
+                  accessoryRolesToRender.length === 1 ? (
+                    <CameraAccessoryRail
+                      label={`Aksesori ${getParticipantRoleLabel(accessoryRolesToRender[0], roomCapacity)}`}
+                      selected={activeDuoEffects.accessories[accessoryRolesToRender[0]] ?? 'none'}
+                      onSelect={(id) =>
+                        applyDuoEffect({ accessory: { role: accessoryRolesToRender[0], id } })
+                      }
+                    />
+                  ) : (
+                    <div className="flipbook-duo-accessories">
+                      {accessoryRolesToRender.map((role) => {
+                        const label = getParticipantRoleLabel(role, roomCapacity);
+                        return (
+                          <div key={role}>
+                            <h3>{label}</h3>
+                            <CameraAccessoryRail
+                              label={'Aksesori ' + label}
+                              selected={activeDuoEffects.accessories[role] ?? 'none'}
+                              disabled={!canSetDuoEffects && role !== activeRole}
+                              onSelect={(id) => applyDuoEffect({ accessory: { role, id } })}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )
                 ) : (
-                  <CameraAccessoryRail label="Aksesori kamu" selected={soloAccessory} onSelect={setSoloAccessory} />
+                  <CameraAccessoryRail
+                    label="Aksesori kamu"
+                    selected={soloAccessory}
+                    onSelect={setSoloAccessory}
+                  />
                 )}
               </fieldset>
+
               <div className="classic-pose-thumbs" role="group" aria-label="Slot pose">
-                {frames.slice(0, takeCount).map((fr, idx) => (
-                  <button
-                    key={fr.id}
-                    type="button"
-                    onClick={() => setCurrentShot(idx)}
-                    aria-label={`Pose ${idx + 1}, ${fr.imageDataUrl ? "sudah difoto" : "kosong"}`}
-                    aria-pressed={currentShot === idx}
-                    disabled={busy}
-                    className="surface-light"
-                    style={{
-                      width: takeCount > 4 ? 54 : 66,
-                      height: takeCount > 4 ? 38 : 46,
-                      padding: 0,
-                      borderRadius: 12,
-                      overflow: 'hidden',
-                      border:
-                        currentShot === idx
-                          ? '3px solid #BC4374'
-                          : '1.5px solid #18181B',
-                      background: fr.accentBg,
-                      cursor: 'pointer',
-                      position: 'relative',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                    title={`Pilih slot Pose #${idx + 1}`}
-                  >
-                    {mode === 'duo' && fr.imageDataUrl && fr.guestImageDataUrl ? (
-                      <div style={{ display: 'flex', width: '100%', height: '100%', filter: activeFilterCss }}>
+                {frames.slice(0, takeCount).map((fr, idx) => {
+                  const slotPhotos = visibleSlots
+                    .map((r) => getFramePhotoForRole(fr, r))
+                    .filter((u): u is string => Boolean(u));
+                  return (
+                    <button
+                      key={fr.id}
+                      type="button"
+                      onClick={() => setCurrentShot(idx)}
+                      aria-label={`Pose ${idx + 1}, ${slotPhotos.length > 0 ? 'sudah difoto' : 'kosong'}`}
+                      aria-pressed={currentShot === idx}
+                      disabled={busy}
+                      className="surface-light"
+                      style={{
+                        width: takeCount > 4 ? 54 : 66,
+                        height: takeCount > 4 ? 38 : 46,
+                        padding: 0,
+                        borderRadius: 12,
+                        overflow: 'hidden',
+                        border:
+                          currentShot === idx
+                            ? '3px solid #BC4374'
+                            : '1.5px solid #18181B',
+                        background: fr.accentBg,
+                        cursor: 'pointer',
+                        position: 'relative',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                      title={`Pilih slot Pose #${idx + 1}`}
+                    >
+                      {isSquad && slotPhotos.length >= 2 ? (
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gridTemplateRows: slotPhotos.length > 2 ? '1fr 1fr' : '1fr',
+                            width: '100%',
+                            height: '100%',
+                            filter: activeFilterCss,
+                          }}
+                        >
+                          {slotPhotos.slice(0, 4).map((url, pIdx) => (
+                            <img
+                              key={pIdx}
+                              src={url}
+                              alt={`${fr.label} #${pIdx + 1}`}
+                              style={{
+                                width: '100%',
+                                height: '100%',
+                                objectFit: 'cover',
+                                gridColumn:
+                                  slotPhotos.length === 3 && pIdx === 2 ? '1 / -1' : undefined,
+                              }}
+                            />
+                          ))}
+                        </div>
+                      ) : isDuo && slotPhotos.length >= 2 ? (
+                        <div style={{ display: 'flex', width: '100%', height: '100%', filter: activeFilterCss }}>
+                          <img
+                            src={slotPhotos[0]}
+                            alt={`${fr.label} 1`}
+                            style={{ width: '50%', height: '100%', objectFit: 'cover' }}
+                          />
+                          <img
+                            src={slotPhotos[1]}
+                            alt={`${fr.label} 2`}
+                            style={{ width: '50%', height: '100%', objectFit: 'cover' }}
+                          />
+                        </div>
+                      ) : fr.imageDataUrl ? (
                         <img
                           src={fr.imageDataUrl}
-                          alt={`${fr.label} Host`}
-                          style={{ width: '50%', height: '100%', objectFit: 'cover' }}
+                          alt={fr.label}
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'cover',
+                            filter: activeFilterCss,
+                          }}
                         />
-                        <img
-                          src={fr.guestImageDataUrl}
-                          alt={`${fr.label} Guest`}
-                          style={{ width: '50%', height: '100%', objectFit: 'cover' }}
-                        />
-                      </div>
-                    ) : fr.imageDataUrl ? (
-                      <img
-                        src={fr.imageDataUrl}
-                        alt={fr.label}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', filter: activeFilterCss }}
-                      />
-                    ) : (
-                      <span
-                        style={{
-                          fontSize: '0.72rem',
-                          fontWeight: 800,
-                          color: '#18181B',
-                        }}
-                      >
-                        {idx + 1}/{takeCount}
-                      </span>
-                    )}
-                  </button>
-                ))}
+                      ) : (
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 800,
+                            color: '#18181B',
+                          }}
+                        >
+                          {idx + 1}/{takeCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
-              {myPhoto && !busy && <figure className="pose-review"><img src={myPhoto} alt={'Hasil pose ' + (currentShot + 1)} style={{ filter: activeFilterCss }} /><figcaption>Hasil pose {currentShot + 1}</figcaption></figure>}
+
+              {myPhoto && !busy && (
+                <figure className="pose-review">
+                  <img
+                    src={myPhoto}
+                    alt={'Hasil pose ' + (currentShot + 1)}
+                    style={{ filter: activeFilterCss }}
+                  />
+                  <figcaption>Hasil pose {currentShot + 1}</figcaption>
+                </figure>
+              )}
               {captureError && (
                 <p role="alert" style={{ color: isNight ? '#F87171' : '#DC2626', fontWeight: 700 }}>
                   {captureError}
                 </p>
               )}
+
               <div className="classic-camera-actions">
                 <button
                   type="button"
@@ -931,40 +1333,111 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                   🪞 {mirror ? 'Mirror ON' : 'Mirror OFF'}
                 </button>
 
-                {!myPhoto && !isDuo && <button type="button" className="btn btn-lift"
-                  disabled={busy || waitingForAccessory || capturedCount > 0} onClick={triggerAutoCaptureSequence}>
-                  Ambil semua otomatis
-                </button>}
+                {!myPhoto && !isDuo && (
+                  <button
+                    type="button"
+                    className="btn btn-lift"
+                    disabled={busy || waitingForAccessory || capturedCount > 0}
+                    onClick={triggerAutoCaptureSequence}
+                  >
+                    Ambil semua otomatis
+                  </button>
+                )}
+
                 {(!myPhoto || approved || !isDuo) && (!isDuo || activeRole === 'host') && (
-                  <button type="button" className="btn btn-primary-pop" disabled={busy ||
-                    (isDuo ? !bothConnected || Boolean(liveSnapshot?.countdown) : waitingForAccessory || (Boolean(myPhoto) && retakesLeft === 0))}
-                    onClick={() => triggerSingleShot()}>
+                  <button
+                    type="button"
+                    className="btn btn-primary-pop"
+                    disabled={
+                      busy ||
+                      (isDuo
+                        ? !readyToSnapRoom || Boolean(liveSnapshot?.countdown)
+                        : waitingForAccessory || (Boolean(myPhoto) && retakesLeft === 0))
+                    }
+                    onClick={() => triggerSingleShot()}
+                  >
                     {approved || myPhoto ? 'Ulang Foto' : 'Jepret Pose ' + (currentShot + 1)}
                   </button>
                 )}
-                {isDuo && myPhoto && !approved && <button type="button" className="btn btn-lift"
-                  disabled={busy || retakesLeft === 0 || prompt?.status === 'pending'}
-                  onClick={() => realtimeClient.requestRetake(currentShot + 1)}>
-                  {activeRole === 'guest' ? 'Minta ulang ke Host' : 'Ulang Foto'}
-                </button>}
-                {myPhoto && <button type="button" className="btn btn-secondary-pop" disabled={busy || (isDuo && !(photo.imageDataUrl && photo.guestImageDataUrl))}
-                  onClick={() => {
-                    const next = frames.slice(0, takeCount).findIndex(f => !f.imageDataUrl || (isDuo && !f.guestImageDataUrl));
-                    if (next < 0) onNavigate('editor');
-                    else setCurrentShot(next);
-                  }}>
-                  Pakai Foto Ini
-                </button>}
-                {myPhoto && <small role="status">Pose {currentShot + 1} · {retakesLeft} dari 3 pengulangan tersisa</small>}
-                {isDuo && prompt?.status === 'pending' && (activeRole === 'guest'
-                  ? <p role="status">Menunggu persetujuan Host untuk pose {prompt.frameId}.</p>
-                  : <><button className="btn btn-primary-pop" onClick={() => realtimeClient.decideRetake(prompt.requestId, true)}>Setujui ulang Guest</button>
-                      <button className="btn btn-lift" onClick={() => realtimeClient.decideRetake(prompt.requestId, false)}>Pakai foto sebelumnya</button></>)}
-                {isDuo && <p role="status">
-                  {busy ? 'Foto sedang diambil.' : !bothConnected ? 'Menunggu Host dan Guest tersambung.' :
-                    (approved ? 'Foto ulang disetujui. ' : '') +
-                    (activeRole === 'host' ? 'Tekan Jepret untuk mulai.' : 'Tunggu Host memulai hitung mundur.')}
-                </p>}
+
+                {isDuo && myPhoto && !approved && (
+                  <button
+                    type="button"
+                    className="btn btn-lift"
+                    disabled={busy || retakesLeft === 0 || prompt?.status === 'pending'}
+                    onClick={() => realtimeClient.requestRetake(currentShot + 1)}
+                  >
+                    {activeRole !== 'host' ? 'Minta ulang ke Host' : 'Ulang Foto'}
+                  </button>
+                )}
+
+                {myPhoto && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary-pop"
+                    disabled={busy || (isDuo && !isCurrentPoseComplete)}
+                    onClick={() => {
+                      const next = frames.slice(0, takeCount).findIndex((f) => {
+                        if (!f.imageDataUrl) return true;
+                        if (!isDuo) return false;
+                        const activeGuestRoles = connectedParticipants
+                          .map((p) => p.role)
+                          .filter((r) => r !== 'host');
+                        if (activeGuestRoles.length === 0) {
+                          return !(f.guestImageDataUrl || f.guest2ImageDataUrl || f.guest3ImageDataUrl);
+                        }
+                        return activeGuestRoles.some((r) => !getFramePhotoForRole(f, r));
+                      });
+                      if (next < 0) onNavigate('editor');
+                      else setCurrentShot(next);
+                    }}
+                  >
+                    Pakai Foto Ini
+                  </button>
+                )}
+
+                {myPhoto && (
+                  <small role="status">
+                    Pose {currentShot + 1} · {retakesLeft} dari 3 pengulangan tersisa
+                  </small>
+                )}
+
+                {isDuo &&
+                  prompt?.status === 'pending' &&
+                  (activeRole !== 'host' ? (
+                    <p role="status">Menunggu persetujuan Host untuk pose {prompt.frameId}.</p>
+                  ) : (
+                    <>
+                      <button
+                        className="btn btn-primary-pop"
+                        onClick={() => realtimeClient.decideRetake(prompt.requestId, true)}
+                      >
+                        Setujui ulang {getParticipantRoleLabel(prompt.requestedBy, roomCapacity)}
+                      </button>
+                      <button
+                        className="btn btn-lift"
+                        onClick={() => realtimeClient.decideRetake(prompt.requestId, false)}
+                      >
+                        Pakai foto sebelumnya
+                      </button>
+                    </>
+                  ))}
+
+                {isDuo && (
+                  <p role="status">
+                    {busy
+                      ? 'Foto sedang diambil.'
+                      : !readyToSnapRoom
+                      ? isSquad
+                        ? 'Menunggu minimal 1 teman bergabung ke room Squad (bisa untuk 2–4 orang).'
+                        : 'Menunggu Host dan Guest tersambung.'
+                      : (approved ? 'Foto ulang disetujui. ' : '') +
+                        (activeRole === 'host'
+                          ? `Tekan Jepret untuk mulai (${connectedCount}/${roomCapacity} peserta siap).`
+                          : 'Tunggu Host memulai hitung mundur.')}
+                  </p>
+                )}
+
                 {isDuo && realtimeState?.lastError && (
                   <p role="alert" style={{ color: isNight ? '#F87171' : '#DC2626', fontWeight: 700 }}>
                     {realtimeState.lastError}
@@ -972,20 +1445,29 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                 )}
               </div>
             </div>
-            <fieldset className="flipbook-choice-panel flipbook-filter-panel" aria-label="Filter warna kamera"
-              disabled={busy || (isDuo && !canSetDuoEffects)}>
+
+            <fieldset
+              className="flipbook-choice-panel flipbook-filter-panel"
+              aria-label="Filter warna kamera"
+              disabled={busy || (isDuo && !canSetDuoEffects)}
+            >
               <h2>Filter</h2>
               <div className="flipbook-side-choices">
                 {PHOTO_FILTER_PRESETS.map((filter) => (
-                  <CameraChoice key={filter.id} label={filter.name} cssFilter={filter.cssFilter}
-                    selected={selectedFilter === filter.id} onSelect={() => onChangeFilter(filter.id)} />
+                  <CameraChoice
+                    key={filter.id}
+                    label={filter.name}
+                    cssFilter={filter.cssFilter}
+                    selected={selectedFilter === filter.id}
+                    onSelect={() => onChangeFilter(filter.id)}
+                  />
                 ))}
               </div>
             </fieldset>
           </div>
         )}
 
-        {/* Inline Duo Invite Bar (Share Code + Share Link right under camera!) */}
+        {/* Inline Duo & Squad Invite Bar (Share Code + Share Link + Live Switch right under camera!) */}
         {mode === 'duo' && (
           <div
             className="clean-card card-tone-neutral"
@@ -1009,16 +1491,19 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                   color: '#18181B',
                 }}
               >
-                🔒 Kode: {roomCode || "Menunggu room"} · {activeRole === "host" ? "Host" : "Guest"}
+                🔒 Kode: {roomCode || 'Menunggu room'} ·{' '}
+                {getParticipantRoleLabel(activeRole, roomCapacity)}
               </span>
               <span className="text-muted" style={{ fontSize: '0.8rem', fontWeight: 600 }}>
                 {realtimeState?.webrtcState === 'connected'
-                  ? '🟢 WebRTC Video Aktif'
+                  ? `🟢 WebRTC Video Aktif (${connectedCount}/${roomCapacity} peserta)`
                   : realtimeState?.webrtcState === 'relay'
-                  ? '🟣 WebRTC TURN Relay Aktif'
-                  : bothConnected
-                  ? 'Room terhubung (2/2) · Video partner belum aktif'
-                  : '⏳ Bagikan kode atau link ke 1 teman untuk masuk'}
+                  ? `🟣 WebRTC TURN Relay Aktif (${connectedCount}/${roomCapacity} peserta)`
+                  : readyToSnapRoom
+                  ? `Room terhubung (${connectedCount}/${roomCapacity}) · Menyiapkan video…`
+                  : isSquad
+                  ? '⏳ Bagikan kode atau link ke hingga 3 teman untuk masuk ke Squad'
+                  : '⏳ Bagikan kode atau link ke 1 teman untuk masuk ke Duo'}
               </span>
             </div>
 
@@ -1027,7 +1512,8 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                 type="button"
                 className="btn btn-lift"
                 style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
-                disabled={!roomCode} onClick={() => handleCopy('code')}
+                disabled={!roomCode}
+                onClick={() => handleCopy('code')}
               >
                 {copiedType === 'code' ? '✓ Kode Disalin' : '📋 Salin Kode'}
               </button>
@@ -1035,34 +1521,39 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                 type="button"
                 className="btn btn-primary-pop"
                 style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
-                disabled={!roomCode} onClick={() => handleCopy('link')}
+                disabled={!roomCode}
+                onClick={() => handleCopy('link')}
               >
                 {copiedType === 'link' ? '✓ Link Disalin!' : '🔗 Salin Link Undangan'}
               </button>
-              {activeRole === 'host' && <button
-                type="button"
-                className="btn btn-lift"
-                style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
-                disabled={!bothConnected} onClick={() => void realtimeClient.startWebRtcNegotiation()}
-              >
-                Sambungkan ulang video
-              </button>}
-              {activeRole === 'host' && realtimeState?.turnAvailable && <button
-                type="button"
-                className={`btn btn-lift ${
-                  realtimeState?.forceTurnRelay ? 'active-pill' : ''
-                }`}
-                style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
-                onClick={() =>
-                  realtimeClient.setForceTurnRelay(!realtimeState?.forceTurnRelay)
-                }
-              >
-                🛡️ TURN: {realtimeState?.forceTurnRelay ? 'ON' : 'OFF'}
-              </button>}
+              {activeRole === 'host' && (
+                <button
+                  type="button"
+                  className="btn btn-lift"
+                  style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
+                  disabled={!readyToSnapRoom}
+                  onClick={() => void realtimeClient.startWebRtcNegotiation()}
+                >
+                  Sambungkan ulang video
+                </button>
+              )}
+              {activeRole === 'host' && realtimeState?.turnAvailable && (
+                <button
+                  type="button"
+                  className={`btn btn-lift ${
+                    realtimeState?.forceTurnRelay ? 'active-pill' : ''
+                  }`}
+                  style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
+                  onClick={() =>
+                    realtimeClient.setForceTurnRelay(!realtimeState?.forceTurnRelay)
+                  }
+                >
+                  🛡️ TURN: {realtimeState?.forceTurnRelay ? 'ON' : 'OFF'}
+                </button>
+              )}
             </div>
           </div>
         )}
-
       </section>
     </div>
   );

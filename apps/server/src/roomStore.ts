@@ -2,7 +2,9 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   DEFAULT_STICKER_LIBRARY,
   DEFAULT_CLASSIC_CAMERA_EFFECTS,
+  DEFAULT_DUO_CAMERA_ACCESSORIES,
   FLIPBOOK_OVERLAY_EFFECTS,
+  PARTICIPANT_ROLES,
   isCameraAccessoryId,
   updateClassicCameraEffects,
   type AuthoritativeRoomSnapshot,
@@ -16,6 +18,7 @@ import {
   type PhotoFilterId,
   type PlacedSticker,
   type RetakePromptState,
+  type RoomCapacity,
   type RoomConnectionState,
   type RoomParticipant,
   type RoomSessionPhase,
@@ -24,7 +27,7 @@ import {
   type TemplateLayoutId,
 } from '../../../packages/shared/src/index.ts';
 
-export const MAX_PARTICIPANTS = 2;
+export const MAX_PARTICIPANTS = 4;
 export const REJOIN_WINDOW_MS = 5 * 60 * 1000; // 5 menit
 export const IDLE_ROOM_TTL_MS = 3 * 60 * 1000; // 3 menit kosong
 export const HARD_SESSION_TTL_MS = 60 * 60 * 1000; // 1 jam retensi sesi sementara
@@ -38,6 +41,7 @@ interface InternalRoom {
   code: string;
   version: number;
   mode: BoothMode;
+  maxParticipants: RoomCapacity;
   phase: RoomSessionPhase;
   connectionState: RoomConnectionState;
   createdAt: number;
@@ -50,6 +54,7 @@ interface InternalRoom {
   layout: TemplateLayoutId;
   retakesRemaining: number;
   participants: InternalParticipant[];
+  expectedRoles: Set<ParticipantRole>;
   receivedRoles: Set<ParticipantRole>;
   countdown: ScheduledCountdown | null;
   retakePrompt: RetakePromptState | null;
@@ -94,6 +99,7 @@ export class RoomStore {
       code: room.code,
       version: room.version,
       mode: room.mode,
+      maxParticipants: room.maxParticipants,
       phase: room.phase,
       connectionState: room.connectionState,
       createdAt: room.createdAt,
@@ -125,9 +131,18 @@ export class RoomStore {
     return this.rooms.get(code)?.syncedFrames ?? [];
   }
 
+  getParticipant(code: string, participantId: string): RoomParticipant | null {
+    const room = this.rooms.get(code);
+    const found = room?.participants.find((p) => p.participantId === participantId);
+    if (!found) return null;
+    const { rejoinToken: _token, ...publicParticipant } = found;
+    return publicParticipant;
+  }
+
   private recomputeConnectionState(room: InternalRoom, now: number): void {
     const host = room.participants.find((p) => p.role === 'host');
-    const guest = room.participants.find((p) => p.role === 'guest');
+    const guests = room.participants.filter((p) => p.role !== 'host');
+    const connectedGuests = guests.filter((p) => p.connected);
     const connectedCount = room.participants.filter((p) => p.connected).length;
 
     room.idleDestroyAt = connectedCount === 0 ? now + IDLE_ROOM_TTL_MS : null;
@@ -144,7 +159,7 @@ export class RoomStore {
       return;
     }
 
-    if (!guest) {
+    if (guests.length === 0) {
       room.connectionState = host?.connected ? 'waiting' : 'reconnecting';
       room.editorState.pausedByDisconnect = false;
       if (room.phase !== 'countdown' && room.phase !== 'capturing') {
@@ -153,10 +168,10 @@ export class RoomStore {
       return;
     }
 
-    if (host?.connected && guest.connected) {
+    if (host?.connected && connectedGuests.length >= 1) {
       room.connectionState = 'connected';
       room.editorState.pausedByDisconnect = false;
-      const allReady = host.ready && guest.ready;
+      const allReady = host.ready && connectedGuests.every((g) => g.ready);
       if (room.phase === 'waiting' || room.phase === 'setup' || room.phase === 'ready') {
         room.phase = allReady ? 'ready' : 'setup';
       }
@@ -169,6 +184,7 @@ export class RoomStore {
   createRoom(params: {
     displayName?: string;
     mode?: BoothMode;
+    maxParticipants?: RoomCapacity;
     takeCount?: number;
     selectedFilter?: PhotoFilterId;
   }): {
@@ -183,6 +199,7 @@ export class RoomStore {
     const participantId = randomUUID();
     const rejoinToken = randomUUID();
     const mode = params.mode ?? 'duo';
+    const maxParticipants: RoomCapacity = params.maxParticipants === 4 ? 4 : 2;
 
     const host: InternalParticipant = {
       participantId,
@@ -199,6 +216,7 @@ export class RoomStore {
       code,
       version: 1,
       mode,
+      maxParticipants,
       phase: 'waiting',
       connectionState: mode === 'solo' ? 'connected' : 'waiting',
       createdAt: now,
@@ -209,6 +227,7 @@ export class RoomStore {
       layout: 'strip-1x4',
       retakesRemaining: 3,
       participants: [host],
+      expectedRoles: new Set(),
       receivedRoles: new Set(),
       countdown: null,
       retakePrompt: null,
@@ -267,73 +286,121 @@ export class RoomStore {
       };
     }
 
-    if (room.mode !== 'duo') return { ok: false, errorCode: 'ROOM_NOT_FOUND', message: 'Room Duo tidak ditemukan.' };
+    if (room.mode !== 'duo') return { ok: false, errorCode: 'ROOM_NOT_FOUND', message: 'Room Duo/Squad tidak ditemukan.' };
 
-    const existingGuest = room.participants.find((p) => p.role === 'guest');
-    if (existingGuest) {
-      if (existingGuest.connected) {
-        return {
-          ok: false,
-          errorCode: 'ROOM_FULL',
-          message: 'Room penuh (maksimal 2 peserta: 1 Host + 1 Guest).',
-        };
-      }
-      const rejoinToken = randomUUID();
-      existingGuest.displayName = displayName?.trim() || existingGuest.displayName || 'Guest';
-      existingGuest.connected = true;
-      existingGuest.ready = false;
-      existingGuest.lastSeenAt = now;
-      existingGuest.rejoinExpiresAt = null;
-      existingGuest.rejoinToken = rejoinToken;
-      room.participants.forEach((p) => { p.ready = false; });
-      if (room.countdown) {
-        room.countdown = null;
-        room.phase = 'setup';
-      }
-      room.version += 1;
-      this.recomputeConnectionState(room, now);
-      return {
-        ok: true,
-        code,
-        participantId: existingGuest.participantId,
-        role: 'guest',
-        rejoinToken,
-        snapshot: this.toPublicSnapshot(room),
-      };
-    }
+    const fullMessage =
+      room.maxParticipants === 4
+        ? 'Room Squad penuh (maksimal 4 peserta: 1 Host + 3 Guest).'
+        : 'Room penuh (maksimal 2 peserta: 1 Host + 1 Guest).';
 
-    if (room.participants.length >= MAX_PARTICIPANTS) {
+    const connectedCount = room.participants.filter((p) => p.connected).length;
+    if (connectedCount >= room.maxParticipants) {
       return {
         ok: false,
         errorCode: 'ROOM_FULL',
-        message: 'Room penuh (maksimal 2 peserta: 1 Host + 1 Guest).',
+        message: fullMessage,
       };
     }
 
-    const participantId = randomUUID();
-    const rejoinToken = randomUUID();
-    const guest: InternalParticipant = {
-      participantId,
-      role: 'guest',
-      displayName: displayName?.trim() || 'Guest',
-      connected: true,
-      ready: false,
-      lastSeenAt: now,
-      rejoinExpiresAt: null,
-      rejoinToken,
-    };
+    const allowedGuestRoles: readonly ParticipantRole[] =
+      room.maxParticipants === 4 ? (['guest', 'guest2', 'guest3'] as const) : (['guest'] as const);
 
-    room.participants.push(guest);
-    room.version += 1;
-    this.recomputeConnectionState(room, now);
+    // Clean up any stale disconnected non-allowed slots when maxParticipants === 2
+    if (room.maxParticipants === 2) {
+      room.participants = room.participants.filter(
+        (p) => p.role === 'host' || p.role === 'guest' || p.connected
+      );
+    }
+
+    for (const candidateRole of allowedGuestRoles) {
+      const existing = room.participants.find((p) => p.role === candidateRole);
+      if (existing && !existing.connected) {
+        const rejoinToken = randomUUID();
+        const defaultLabel =
+          room.maxParticipants === 4
+            ? candidateRole === 'guest'
+              ? 'Guest 1'
+              : candidateRole === 'guest2'
+              ? 'Guest 2'
+              : 'Guest 3'
+            : 'Guest';
+        existing.displayName = displayName?.trim() || existing.displayName || defaultLabel;
+        existing.connected = true;
+        existing.ready = false;
+        existing.lastSeenAt = now;
+        existing.rejoinExpiresAt = null;
+        existing.rejoinToken = rejoinToken;
+        room.participants.forEach((p) => {
+          p.ready = false;
+        });
+        if (room.countdown) {
+          room.countdown = null;
+          room.expectedRoles.clear();
+          room.receivedRoles.clear();
+          room.phase = 'setup';
+        }
+        room.version += 1;
+        this.recomputeConnectionState(room, now);
+        return {
+          ok: true,
+          code,
+          participantId: existing.participantId,
+          role: candidateRole,
+          rejoinToken,
+          snapshot: this.toPublicSnapshot(room),
+        };
+      }
+
+      if (!existing) {
+        const participantId = randomUUID();
+        const rejoinToken = randomUUID();
+        const defaultLabel =
+          room.maxParticipants === 4
+            ? candidateRole === 'guest'
+              ? 'Guest 1'
+              : candidateRole === 'guest2'
+              ? 'Guest 2'
+              : 'Guest 3'
+            : 'Guest';
+        const guest: InternalParticipant = {
+          participantId,
+          role: candidateRole,
+          displayName: displayName?.trim() || defaultLabel,
+          connected: true,
+          ready: false,
+          lastSeenAt: now,
+          rejoinExpiresAt: null,
+          rejoinToken,
+        };
+
+        room.participants.push(guest);
+        room.participants.forEach((p) => {
+          p.ready = false;
+        });
+        if (room.countdown) {
+          room.countdown = null;
+          room.expectedRoles.clear();
+          room.receivedRoles.clear();
+          room.phase = 'setup';
+        }
+        room.version += 1;
+        this.recomputeConnectionState(room, now);
+
+        return {
+          ok: true,
+          code,
+          participantId,
+          role: candidateRole,
+          rejoinToken,
+          snapshot: this.toPublicSnapshot(room),
+        };
+      }
+    }
 
     return {
-      ok: true,
-      code,
-      participantId,
-      role: 'guest',
-      rejoinToken,
-      snapshot: this.toPublicSnapshot(room),
+      ok: false,
+      errorCode: 'ROOM_FULL',
+      message: fullMessage,
     };
   }
 
@@ -390,9 +457,22 @@ export class RoomStore {
       };
     }
 
+    const connectedOthers = room.participants.filter(
+      (p) => p.participantId !== participant.participantId && p.connected
+    ).length;
+    if (connectedOthers >= room.maxParticipants) {
+      return {
+        ok: false,
+        errorCode: 'ROOM_ENDED',
+        message: 'Slot room sudah terisi penuh.',
+      };
+    }
+
     room.participants.forEach(p => { p.ready = false; });
     if (room.countdown) {
       room.countdown = null;
+      room.expectedRoles.clear();
+      room.receivedRoles.clear();
       room.phase = 'setup';
     }
     participant.connected = true;
@@ -424,6 +504,8 @@ export class RoomStore {
     if (room.mode === 'duo' && target.role === 'host') {
       target.rejoinExpiresAt = null;
       room.countdown = null;
+      room.expectedRoles.clear();
+      room.receivedRoles.clear();
       room.phase = 'ended';
       room.connectionState = 'error';
       room.editorState.pausedByDisconnect = true;
@@ -431,8 +513,13 @@ export class RoomStore {
       return this.toPublicSnapshot(room);
     }
     target.rejoinExpiresAt = now + REJOIN_WINDOW_MS;
-    if (room.phase === 'countdown') {
+    if (room.maxParticipants === 2 && target.role !== 'host' && target.role !== 'guest') {
+      room.participants = room.participants.filter((p) => p !== target);
+    }
+    if (room.phase === 'countdown' || room.countdown) {
       room.countdown = null;
+      room.expectedRoles.clear();
+      room.receivedRoles.clear();
       room.phase = 'setup';
     }
     room.version += 1;
@@ -463,6 +550,7 @@ export class RoomStore {
     code: string,
     role: ParticipantRole,
     patch: {
+      maxParticipants?: RoomCapacity;
       takeCount?: number;
       selectedFilter?: PhotoFilterId;
       layout?: TemplateLayoutId;
@@ -480,15 +568,44 @@ export class RoomStore {
     if (patch.phase !== undefined) {
       return { ok: false, errorCode: 'FORBIDDEN_ROLE', message: 'Fase diatur oleh server.' };
     }
-    if (role !== 'host' && (patch.takeCount !== undefined || patch.selectedFilter !== undefined)) {
+    if (
+      role !== 'host' &&
+      (patch.takeCount !== undefined ||
+        patch.selectedFilter !== undefined ||
+        patch.maxParticipants !== undefined)
+    ) {
       return {
         ok: false,
         errorCode: 'FORBIDDEN_ROLE',
-        message: 'Hanya Host yang dapat mengubah jumlah take atau filter kamera.',
+        message: 'Hanya Host yang dapat mengubah kapasitas room, jumlah take, atau filter kamera.',
       };
     }
 
+    if (patch.maxParticipants !== undefined) {
+      if (room.mode !== 'duo' || (patch.maxParticipants !== 2 && patch.maxParticipants !== 4)) {
+        return { ok: false, errorCode: 'BAD_REQUEST', message: 'Kapasitas room tidak valid.' };
+      }
+      if (room.countdown) {
+        return {
+          ok: false,
+          errorCode: 'BAD_REQUEST',
+          message: 'Tunggu hitung mundur selesai sebelum mengubah jumlah peserta.',
+        };
+      }
+      if (patch.maxParticipants === 2) {
+        const connectedGuests = room.participants.filter((p) => p.role !== 'host' && p.connected);
+        if (connectedGuests.length > 1) {
+          return {
+            ok: false,
+            errorCode: 'BAD_REQUEST',
+            message: 'Tidak bisa ubah ke Duo (2 orang) saat ada lebih dari 2 peserta aktif di room.',
+          };
+        }
+      }
+    }
+
     if (!patch.classicCameraEffect && !patch.flipbookAccessory &&
+        (patch.maxParticipants === undefined || patch.maxParticipants === room.maxParticipants) &&
         (patch.takeCount === undefined || patch.takeCount === room.takeCount) &&
         (patch.selectedFilter === undefined || patch.selectedFilter === room.selectedFilter) &&
         (patch.layout === undefined || patch.layout === room.layout)) return { ok: true, snapshot: null };
@@ -499,11 +616,11 @@ export class RoomStore {
         (classicEffect.overlay === undefined && classicEffect.accessory === undefined) ||
         (classicEffect.overlay !== undefined && !FLIPBOOK_OVERLAY_EFFECTS.some(({ id }) => id === classicEffect.overlay)) ||
         (classicEffect.accessory !== undefined && (!classicEffect.accessory ||
-          (classicEffect.accessory.role !== 'host' && classicEffect.accessory.role !== 'guest') ||
+          !PARTICIPANT_ROLES.includes(classicEffect.accessory.role) ||
           !isCameraAccessoryId(classicEffect.accessory.id)))) {
         return { ok: false, errorCode: 'BAD_REQUEST', message: 'Pilihan efek kamera Classic tidak valid.' };
       }
-      if (role === 'guest' && (classicEffect.overlay !== undefined || classicEffect.accessory?.role !== 'guest')) {
+      if (role !== 'host' && (classicEffect.overlay !== undefined || classicEffect.accessory?.role !== role)) {
         return { ok: false, errorCode: 'FORBIDDEN_ROLE', message: 'Guest hanya bisa memilih aksesori sendiri.' };
       }
     }
@@ -511,17 +628,34 @@ export class RoomStore {
     if (patch.flipbookAccessory !== undefined) {
       const accessory = patch.flipbookAccessory as { role?: unknown; id?: unknown } | null;
       if (room.mode !== 'duo' || !accessory ||
-        (accessory.role !== 'host' && accessory.role !== 'guest') || !isCameraAccessoryId(accessory.id)) {
+        !PARTICIPANT_ROLES.includes(accessory.role as ParticipantRole) || !isCameraAccessoryId(accessory.id)) {
         return { ok: false, errorCode: 'BAD_REQUEST', message: 'Pilihan aksesori Duo tidak valid.' };
       }
-      if (role === 'guest' && accessory.role !== 'guest') {
+      if (role !== 'host' && accessory.role !== role) {
         return { ok: false, errorCode: 'FORBIDDEN_ROLE', message: 'Guest hanya bisa memilih aksesori sendiri.' };
       }
+      const targetRole = accessory.role as ParticipantRole;
       room.flipbookAccessories = {
-        host: room.flipbookAccessories?.host ?? 'none',
-        guest: room.flipbookAccessories?.guest ?? 'none',
-        [accessory.role]: accessory.id,
+        ...DEFAULT_DUO_CAMERA_ACCESSORIES,
+        ...room.flipbookAccessories,
+        [targetRole]: accessory.id,
       };
+    }
+
+    if (patch.maxParticipants !== undefined && patch.maxParticipants !== room.maxParticipants) {
+      room.maxParticipants = patch.maxParticipants;
+      if (patch.maxParticipants === 2) {
+        // Prune disconnected extra slots so capacity stays clean
+        room.participants = room.participants.filter(
+          (p) => p.role === 'host' || p.connected || p.role === 'guest'
+        );
+        const connectedGuest = room.participants.find((p) => p.role !== 'host' && p.connected);
+        if (connectedGuest && connectedGuest.role !== 'guest') {
+          room.participants = room.participants.filter(
+            (p) => p.role === 'host' || p === connectedGuest
+          );
+        }
+      }
     }
 
     if (patch.takeCount !== undefined) {
@@ -579,14 +713,15 @@ export class RoomStore {
       };
     }
 
+    const connectedRoles = room.participants.filter((p) => p.connected).map((p) => p.role);
     if (room.mode === 'duo') {
       const host = room.participants.find((p) => p.role === 'host');
-      const guest = room.participants.find((p) => p.role === 'guest');
-      if (!host?.connected || !guest?.connected) {
+      const connectedGuests = room.participants.filter((p) => p.role !== 'host' && p.connected);
+      if (!host?.connected || connectedGuests.length === 0) {
         return {
           ok: false,
           errorCode: 'NOT_READY',
-          message: 'Host dan Guest harus sama-sama terhubung sebelum hitung mundur.',
+          message: 'Host dan minimal 1 Guest harus terhubung sebelum hitung mundur.',
         };
       }
     }
@@ -594,13 +729,18 @@ export class RoomStore {
     const now = Date.now();
     const pose = room.syncedFrames[takeNumber - 1];
     const prompt = room.retakePrompt;
-    const complete = pose?.retakes?.host !== undefined && pose.retakes.guest !== undefined;
+    const expectedForCheck = room.mode === 'duo' ? connectedRoles : (['host'] as ParticipantRole[]);
+    const complete =
+      expectedForCheck.length > 0 &&
+      expectedForCheck.every((r) => pose?.retakes?.[r] !== undefined);
     const approved = prompt?.status === 'approved' && prompt.frameId === takeNumber;
     if (room.countdown || room.phase === 'ended' || !pose || takeNumber > room.takeCount || (complete && !approved)) {
       return { ok: false, errorCode: 'NOT_READY', message: 'Pilih foto dan setujui pengambilan ulang terlebih dahulu.' };
     }
+    const retakeRole =
+      prompt?.status === 'approved' && prompt.frameId === takeNumber ? prompt.requestedBy : undefined;
     const countdown: ScheduledCountdown = {
-      retakeRole: prompt?.status === 'approved' && prompt.frameId === takeNumber ? prompt.requestedBy : undefined,
+      retakeRole,
       attemptId: randomUUID(),
       takeNumber,
       startedAtServer: now,
@@ -611,6 +751,7 @@ export class RoomStore {
     room.phase = 'countdown';
     room.participants.forEach(p => { p.ready = false; });
     room.receivedRoles.clear();
+    room.expectedRoles = new Set(retakeRole ? [retakeRole] : expectedForCheck);
     room.countdown = countdown;
     room.version += 1;
 
@@ -641,15 +782,24 @@ export class RoomStore {
     const nextCount = room.countdown.retakeRole ? (previous ?? 0) + 1 : (previous ?? 0);
     room.receivedRoles.add(role);
     entry.retakes = { ...entry.retakes, [role]: nextCount };
-    if (room.countdown.retakeRole || (room.receivedRoles.has('host') && room.receivedRoles.has('guest'))) {
+    const allExpectedReceived =
+      room.expectedRoles.size > 0
+        ? Array.from(room.expectedRoles).every((r) => room.receivedRoles.has(r))
+        : room.receivedRoles.has('host') && room.receivedRoles.has('guest');
+    if (room.countdown.retakeRole || allExpectedReceived) {
       room.countdown = null;
+      room.expectedRoles.clear();
       room.phase = 'review';
       room.retakePrompt = null;
     }
     if (role === 'host') {
       entry.hostDataUrl = dataUrl;
-    } else {
+    } else if (role === 'guest') {
       entry.guestDataUrl = dataUrl;
+    } else if (role === 'guest2') {
+      entry.guest2DataUrl = dataUrl;
+    } else {
+      entry.guest3DataUrl = dataUrl;
     }
     entry.updatedAt = Date.now();
     room.version += 1;
@@ -897,6 +1047,8 @@ export class RoomStore {
     for (const room of this.rooms.values()) {
       if (!room.countdown || now <= room.countdown.targetCaptureAtServer + 15_000) continue;
       room.countdown = null;
+      room.expectedRoles.clear();
+      room.receivedRoles.clear();
       room.phase = 'setup';
       room.version++;
       this.recomputeConnectionState(room, now);
@@ -916,9 +1068,11 @@ export class RoomStore {
         room.connectionState = 'error';
       }
 
-      const guest = room.participants.find((p) => p.role === 'guest');
-      if (guest && !guest.connected && guest.rejoinExpiresAt && now > guest.rejoinExpiresAt) {
-        room.participants = room.participants.filter((p) => p.role !== 'guest');
+      const beforeLen = room.participants.length;
+      room.participants = room.participants.filter(
+        (p) => p.role === 'host' || p.connected || !p.rejoinExpiresAt || now <= p.rejoinExpiresAt
+      );
+      if (room.participants.length !== beforeLen) {
         room.version += 1;
         this.recomputeConnectionState(room, now);
       }

@@ -5,8 +5,10 @@ import {
   type BoothMode,
   type CapturedFrame,
   type HandFrameSessionData,
+  type ParticipantRole,
   type PhotoFilterId,
   type PlacedSticker,
+  type RoomCapacity,
   type RoomConnectionState,
   type ScreenId,
   type StickerItem,
@@ -230,9 +232,6 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
   const [takeCount, setTakeCount] = useState<number>(4);
   const [selectedFilter, setSelectedFilter] = useState<PhotoFilterId>('normal');
   const [frames, setFrames] = useState<CapturedFrame[]>(INITIAL_FRAMES);
-  const canOpenResults = frames.slice(0, takeCount).every(frame =>
-    !!frame.imageDataUrl && (mode !== 'duo' || !!frame.guestImageDataUrl));
-  studioAccess.current.resultsReady = canOpenResults;
   const [retakesRemaining, setRetakesRemaining] = useState<number>(3);
   const [layout, setLayout] = useState<TemplateLayoutId>('strip-1x4');
   const [stripTint, setStripTint] = useState<string>('#FFFFFF');
@@ -244,6 +243,43 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
   const [realtimeState, setRealtimeState] = useState<RealtimeClientState>(() =>
     realtimeClient.getState()
   );
+
+  const roomCapacity: RoomCapacity =
+    mode === 'duo' ? (realtimeState.snapshot?.maxParticipants ?? 2) : 2;
+  const connectedRoomParticipants =
+    realtimeState.snapshot?.participants.filter((p) => p.connected) ?? [];
+  const canOpenResults = frames.slice(0, takeCount).every((frame) => {
+    if (!frame.imageDataUrl) return false;
+    if (mode !== 'duo') return true;
+    const activeGuestRoles = connectedRoomParticipants
+      .map((p) => p.role)
+      .filter((r) => r !== 'host');
+    if (activeGuestRoles.length === 0) {
+      return Boolean(
+        frame.guestImageDataUrl ||
+          frame.guest2ImageDataUrl ||
+          frame.guest3ImageDataUrl
+      );
+    }
+    return activeGuestRoles.every((role) =>
+      role === 'guest'
+        ? Boolean(frame.guestImageDataUrl)
+        : role === 'guest2'
+        ? Boolean(frame.guest2ImageDataUrl)
+        : Boolean(frame.guest3ImageDataUrl)
+    );
+  });
+  studioAccess.current.resultsReady = canOpenResults;
+
+  // Auto-dismiss floating room toast notification after 4.2s
+  useEffect(() => {
+    const noticeId = realtimeState.lastNotice?.id;
+    if (!noticeId) return;
+    const timer = window.setTimeout(() => {
+      realtimeClient.dismissNotice(noticeId);
+    }, 4200);
+    return () => window.clearTimeout(timer);
+  }, [realtimeState.lastNotice?.id]);
   const inviteHandled = useRef(false);
   const [invite, setInvite] = useState<{ code: string; flipbook: boolean } | null>(null);
   useEffect(() => {
@@ -307,6 +343,8 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
                 retakeCount: synced.retakes?.[next.role ?? 'host'] ?? fr.retakeCount,
                 imageDataUrl: synced.hostDataUrl ?? fr.imageDataUrl,
                 guestImageDataUrl: synced.guestDataUrl ?? fr.guestImageDataUrl,
+                guest2ImageDataUrl: synced.guest2DataUrl ?? fr.guest2ImageDataUrl,
+                guest3ImageDataUrl: synced.guest3DataUrl ?? fr.guest3ImageDataUrl,
               };
             })
           );
@@ -368,6 +406,17 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
     realtimeClient.syncConfig({ layout: nextLayout });
   };
 
+  const handleChangeRoomCapacity = (nextCapacity: RoomCapacity) => {
+    realtimeClient.syncConfig({ maxParticipants: nextCapacity });
+  };
+
+  const handleLeaveRoomToSelection = () => {
+    if (realtimeClient.getState().snapshot) {
+      realtimeClient.leaveRoom();
+    }
+    setActiveScreen('room');
+  };
+
   const handleChangeStripTint = (color: string) => {
     setStripTint(color);
     realtimeClient.sendEditorOperation('set-tint', { value: color });
@@ -381,16 +430,20 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
   const handleCaptureFrame = (
     frameIndex: number,
     dataUrl: string,
-    targetRole: 'host' | 'guest' = 'host'
+    targetRole: ParticipantRole = 'host'
   ) => {
     setFrames((prev) =>
-      prev.map((f, idx) =>
-        idx === frameIndex
-          ? targetRole === 'guest'
-            ? { ...f, guestImageDataUrl: dataUrl }
-            : { ...f, imageDataUrl: dataUrl, retakeCount: mode === 'solo' && f.imageDataUrl ? f.retakeCount + 1 : f.retakeCount }
-          : f
-      )
+      prev.map((f, idx) => {
+        if (idx !== frameIndex) return f;
+        if (targetRole === 'guest') return { ...f, guestImageDataUrl: dataUrl };
+        if (targetRole === 'guest2') return { ...f, guest2ImageDataUrl: dataUrl };
+        if (targetRole === 'guest3') return { ...f, guest3ImageDataUrl: dataUrl };
+        return {
+          ...f,
+          imageDataUrl: dataUrl,
+          retakeCount: mode === 'solo' && f.imageDataUrl ? f.retakeCount + 1 : f.retakeCount,
+        };
+      })
     );
     if (mode === 'duo' && targetRole === (realtimeState.role ?? 'host')) {
       realtimeClient.syncCapturedFrame(frameIndex, dataUrl);
@@ -472,7 +525,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
     realtimeClient.sendEditorOperation('remove-sticker', { instanceId });
   };
 
-  const handleUndoByOwner = (owner: 'host' | 'guest') => {
+  const handleUndoByOwner = (owner: ParticipantRole) => {
     if (realtimeState.snapshot) {
       realtimeClient.sendPersonalUndo();
       return;
@@ -528,6 +581,32 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
         isNight={isNight}
         onToggleNight={() => setIsNight((prev) => !prev)}
       />
+
+      {realtimeState.lastNotice && (
+        <div
+          className="room-floating-toast"
+          data-kind={realtimeState.lastNotice.kind}
+          role="status"
+          aria-live="polite"
+        >
+          <span aria-hidden="true">
+            {realtimeState.lastNotice.kind === 'leave'
+              ? '👋'
+              : realtimeState.lastNotice.kind === 'join'
+              ? '✨'
+              : '👥'}
+          </span>
+          <span>{realtimeState.lastNotice.message}</span>
+          <button
+            type="button"
+            className="room-floating-toast-close"
+            aria-label="Tutup notifikasi"
+            onClick={() => realtimeClient.dismissNotice(realtimeState.lastNotice?.id)}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       <div className="app-shell">
         <main id="main-content" tabIndex={-1}>
@@ -590,6 +669,11 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
           {activeScreen === 'frame-select' && (
             <FrameSelectScreen
               mode={mode}
+              roomCapacity={roomCapacity}
+              connectedCount={connectedRoomParticipants.length}
+              isHost={(realtimeState.role ?? 'host') === 'host'}
+              onChangeRoomCapacity={handleChangeRoomCapacity}
+              onLeaveRoom={handleLeaveRoomToSelection}
               layout={layout}
               onChangeLayout={handleChangeLayout}
               takeCount={takeCount}
@@ -602,6 +686,8 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
           {activeScreen === 'camera' && (
             <CameraScreen
               mode={mode}
+              roomCapacity={roomCapacity}
+              onChangeRoomCapacity={handleChangeRoomCapacity}
               isNight={isNight}
               takeCount={takeCount}
               onChangeTakeCount={handleChangeTakeCount}
@@ -621,6 +707,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
           {activeScreen === 'review' && (
             <ReviewScreen
               mode={mode}
+              roomCapacity={roomCapacity}
               takeCount={takeCount}
               frames={frames}
               onRetakeFrame={handleRetakeFrame}
@@ -632,6 +719,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
             <EditorScreen
               lastPrintedPhotos={lastPrintedPhotos}
               mode={mode}
+              roomCapacity={roomCapacity}
               takeCount={takeCount}
               frames={frames}
               retakesRemaining={retakesRemaining}
@@ -701,6 +789,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
           {activeScreen === 'export' && (
             <ExportScreen
               mode={mode}
+              roomCapacity={roomCapacity}
               isNight={isNight}
               takeCount={takeCount}
               frames={frames}

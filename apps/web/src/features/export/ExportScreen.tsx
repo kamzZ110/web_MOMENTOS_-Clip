@@ -7,6 +7,7 @@ import type {
   HandFrameSessionData,
   PhotoFilterId,
   PlacedSticker,
+  RoomCapacity,
   ScreenId,
   StickerItem,
   TemplateLayoutId,
@@ -20,6 +21,7 @@ import {
 
 interface ExportScreenProps {
   mode: BoothMode;
+  roomCapacity?: RoomCapacity;
   isNight?: boolean;
   takeCount: number;
   frames: CapturedFrame[];
@@ -35,6 +37,7 @@ interface ExportScreenProps {
 
 export const ExportScreen: React.FC<ExportScreenProps> = ({
   mode,
+  roomCapacity = 2,
   isNight = false,
   takeCount,
   frames,
@@ -55,9 +58,10 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
   const visibleFrames = frames.slice(0, takeCount);
   const shownStickers = placedStickers.length > 0 ? placedStickers : stickers.filter((s) => s.active);
 
+  const isSquad = mode === 'duo' && roomCapacity === 4;
   const exportFilename = handFrameSession
     ? `momentos-handframe-${handFrameSession.editorLayout}.${format}`
-    : `momentos-${mode}-${layout}.${format}`;
+    : `momentos-${isSquad ? 'squad' : mode}-${layout}.${format}`;
 
   const renderComposite = () =>
     handFrameSession
@@ -74,6 +78,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
         })
       : renderClassicCompositeDataUrl({
           mode,
+          roomCapacity,
           frames: visibleFrames,
           layout,
           stripTint,
@@ -101,7 +106,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
     return () => {
       active = false;
     };
-  }, [mode, takeCount, frames, layout, selectedFilter, stripTint, caption, stickers, placedStickers, format, handFrameSession]);
+  }, [mode, roomCapacity, takeCount, frames, layout, selectedFilter, stripTint, caption, stickers, placedStickers, format, handFrameSession]);
 
   const handleRealDownload = async () => {
     if (previewReadyRef.current && previewDataUrl) {

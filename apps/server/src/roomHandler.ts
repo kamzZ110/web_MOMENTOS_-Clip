@@ -1,8 +1,10 @@
 import { createHmac } from 'node:crypto';
-import type {
-  ClientToServerMessage,
-  ParticipantRole,
-  ServerToClientMessage,
+import {
+  PARTICIPANT_ROLES,
+  getParticipantRoleLabel,
+  type ClientToServerMessage,
+  type ParticipantRole,
+  type ServerToClientMessage,
 } from '../../../packages/shared/src/index.ts';
 import type { RoomStore } from './roomStore.ts';
 
@@ -64,8 +66,15 @@ function attachAndRestoreParticipant<T extends RoomConn>(
   });
   if (restoreFrames) {
     for (const frame of hub.store.getStoredFrames(joined.code)) {
-      for (const role of ['host', 'guest'] as const) {
-        const dataUrl = role === 'host' ? frame.hostDataUrl : frame.guestDataUrl;
+      for (const role of PARTICIPANT_ROLES) {
+        const dataUrl =
+          role === 'host'
+            ? frame.hostDataUrl
+            : role === 'guest'
+            ? frame.guestDataUrl
+            : role === 'guest2'
+            ? frame.guest2DataUrl
+            : frame.guest3DataUrl;
         if (dataUrl) {
           hub.sendJson(conn, { type: 'frame:media', role, frameIndex: frame.frameIndex, dataUrl });
         }
@@ -73,6 +82,20 @@ function attachAndRestoreParticipant<T extends RoomConn>(
     }
   }
   hub.broadcastRoom(joined.code, { type: 'room:snapshot', snapshot: joined.snapshot }, conn);
+  if (joined.role !== 'host') {
+    const label = getParticipantRoleLabel(joined.role, joined.snapshot.maxParticipants);
+    hub.broadcastRoom(
+      joined.code,
+      {
+        type: 'room:notice',
+        kind: 'join',
+        role: joined.role,
+        displayName: label,
+        message: `${label} bergabung ke room.`,
+      },
+      conn
+    );
+  }
 }
 
 export function handleRoomMessage<T extends RoomConn>(
@@ -89,6 +112,7 @@ export function handleRoomMessage<T extends RoomConn>(
       const created = hub.store.createRoom({
         displayName: msg.displayName,
         mode: msg.mode,
+        maxParticipants: msg.maxParticipants,
         takeCount: msg.takeCount,
         selectedFilter: msg.selectedFilter,
       });
@@ -137,9 +161,25 @@ export function handleRoomMessage<T extends RoomConn>(
 
     case 'room:leave': {
       if (conn.roomCode && conn.participantId) {
-        const snap = hub.store.markDisconnected(conn.roomCode, conn.participantId);
+        const leavingCode = conn.roomCode;
+        const prior = hub.store.getParticipant(leavingCode, conn.participantId);
+        const snap = hub.store.markDisconnected(leavingCode, conn.participantId);
         if (snap) {
-          hub.broadcastRoom(conn.roomCode, { type: 'room:snapshot', snapshot: snap }, conn);
+          hub.broadcastRoom(leavingCode, { type: 'room:snapshot', snapshot: snap }, conn);
+          if (prior?.connected && prior.role !== 'host') {
+            const label = getParticipantRoleLabel(prior.role, snap.maxParticipants);
+            hub.broadcastRoom(
+              leavingCode,
+              {
+                type: 'room:notice',
+                kind: 'leave',
+                role: prior.role,
+                displayName: label,
+                message: `${label} keluar dari room.`,
+              },
+              conn
+            );
+          }
         }
       }
       conn.roomCode = null;
@@ -178,6 +218,7 @@ export function handleRoomMessage<T extends RoomConn>(
     case 'session:config': {
       if (!conn.roomCode || !conn.role) return;
       const res = hub.store.updateConfig(conn.roomCode, conn.role, {
+        maxParticipants: msg.maxParticipants,
         takeCount: msg.takeCount,
         selectedFilter: msg.selectedFilter,
         layout: msg.layout,
@@ -191,6 +232,17 @@ export function handleRoomMessage<T extends RoomConn>(
       }
       if (res.snapshot) {
         hub.broadcastRoom(conn.roomCode, { type: 'room:snapshot', snapshot: res.snapshot });
+        if (msg.maxParticipants !== undefined) {
+          const modeLabel =
+            res.snapshot.maxParticipants === 4 ? 'Squad (4 Orang)' : 'Duo (2 Orang)';
+          hub.broadcastRoom(conn.roomCode, {
+            type: 'room:notice',
+            kind: 'capacity',
+            role: conn.role,
+            displayName: 'Host',
+            message: `Mode room diubah ke ${modeLabel}.`,
+          });
+        }
       }
       return;
     }
@@ -271,6 +323,19 @@ export function handleRoomMessage<T extends RoomConn>(
 
     case 'webrtc:signal': {
       if (!conn.roomCode || !conn.role) return;
+      if (msg.toRole) {
+        for (const client of hub.clients) {
+          if (client.roomCode === conn.roomCode && client !== conn && client.role === msg.toRole) {
+            hub.sendJson(client, {
+              type: 'webrtc:signal',
+              fromRole: conn.role,
+              toRole: msg.toRole,
+              signal: msg.signal,
+            });
+          }
+        }
+        return;
+      }
       hub.broadcastRoom(
         conn.roomCode,
         { type: 'webrtc:signal', fromRole: conn.role, signal: msg.signal },

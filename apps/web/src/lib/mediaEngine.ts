@@ -9,6 +9,7 @@ import {
   type HandFrameSessionData,
   type PhotoFilterId,
   type PlacedSticker,
+  type RoomCapacity,
   type StickerItem,
   type TemplateLayoutId,
 } from '@momentos/shared';
@@ -21,10 +22,10 @@ export const FLIPBOOK_FRAME_HEIGHT = 480;
 export const CLASSIC_FRAME_WIDTH = 960;
 export const CLASSIC_FRAME_HEIGHT = 720;
 
-export function classicFrameSize(mode: BoothMode) {
+export function classicFrameSize(mode: BoothMode, roomCapacity: RoomCapacity = 2) {
   return {
     width: CLASSIC_FRAME_WIDTH,
-    height: mode === 'duo' ? 640 : CLASSIC_FRAME_HEIGHT,
+    height: mode === 'duo' && roomCapacity === 2 ? 640 : CLASSIC_FRAME_HEIGHT,
   };
 }
 
@@ -184,8 +185,43 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
+function drawCoverImageInRect(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number,
+  cssFilter: string,
+  applyFilter: boolean
+) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(rx, ry, rw, rh);
+  ctx.clip();
+  if (applyFilter) {
+    ctx.filter = cssFilter;
+  }
+  const imgRatio = img.width / img.height;
+  const boxRatio = rw / rh;
+  let dw = rw;
+  let dh = rh;
+  let dx = rx;
+  let dy = ry;
+  if (imgRatio > boxRatio) {
+    dw = rh * imgRatio;
+    dx = rx - (dw - rw) / 2;
+  } else {
+    dh = rw / imgRatio;
+    dy = ry - (dh - rh) / 2;
+  }
+  ctx.drawImage(img, dx, dy, dw, dh);
+  ctx.restore();
+}
+
 export async function renderClassicCompositeDataUrl(params: {
   mode: BoothMode;
+  roomCapacity?: RoomCapacity;
   frames: CapturedFrame[];
   layout: TemplateLayoutId;
   stripTint: string;
@@ -197,6 +233,7 @@ export async function renderClassicCompositeDataUrl(params: {
 }): Promise<string> {
   const {
     mode,
+    roomCapacity = 2,
     frames,
     layout,
     stripTint,
@@ -208,6 +245,7 @@ export async function renderClassicCompositeDataUrl(params: {
   } = params;
   const cssFilter = getCssFilterById(selectedFilter);
   const activeStickers = stickers.filter((s) => s.active);
+  const isSquadLayout = mode === 'duo' && roomCapacity === 4;
 
   const isGridOrScrapbook = layout === 'grid-2x2' || layout === 'editorial-scrapbook';
   const isTicket = layout === 'vintage-ticket';
@@ -221,7 +259,7 @@ export async function renderClassicCompositeDataUrl(params: {
   const sidePad = isFilm ? 74 : isGridOrScrapbook ? 56 : isPolaroid ? 48 : 38;
   const gap = isGridOrScrapbook ? 30 : isPolaroid ? 28 : 20;
   const slotW = (canvasWidth - sidePad * 2 - gap * (cols - 1)) / cols;
-  const slotH = mode === 'duo'
+  const slotH = mode === 'duo' && !isSquadLayout
     ? Math.round((slotW * 2) / 3)
     : Math.round((slotW * 3) / 4);
 
@@ -352,8 +390,10 @@ export async function renderClassicCompositeDataUrl(params: {
         cssFilter
       );
 
+    const primaryGuestRaw =
+      fr.guestImageDataUrl ?? fr.guest2ImageDataUrl ?? fr.guest3ImageDataUrl;
     const guestSourceUrl =
-      fr.guestImageDataUrl ??
+      primaryGuestRaw ??
       createSimulatedPoseDataUrl(
         fr.guestPose,
         fr.label,
@@ -362,59 +402,88 @@ export async function renderClassicCompositeDataUrl(params: {
       );
 
     try {
-      if (mode === 'duo') {
+      if (isSquadLayout) {
+        const realSquadEntries = [
+          fr.imageDataUrl ? { src: fr.imageDataUrl, isReal: true } : null,
+          fr.guestImageDataUrl ? { src: fr.guestImageDataUrl, isReal: true } : null,
+          fr.guest2ImageDataUrl ? { src: fr.guest2ImageDataUrl, isReal: true } : null,
+          fr.guest3ImageDataUrl ? { src: fr.guest3ImageDataUrl, isReal: true } : null,
+        ].filter((item): item is { src: string; isReal: boolean } => item !== null);
+
+        const squadEntries =
+          realSquadEntries.length >= 2
+            ? realSquadEntries
+            : [
+                { src: sourceUrl, isReal: Boolean(fr.imageDataUrl) },
+                { src: guestSourceUrl, isReal: Boolean(primaryGuestRaw) },
+                {
+                  src:
+                    fr.guest2ImageDataUrl ??
+                    createSimulatedPoseDataUrl('🥳✨', fr.label, '#ECF3ED', cssFilter),
+                  isReal: Boolean(fr.guest2ImageDataUrl),
+                },
+                {
+                  src:
+                    fr.guest3ImageDataUrl ??
+                    createSimulatedPoseDataUrl('😎🫶', fr.label, '#FAF7F2', cssFilter),
+                  isReal: Boolean(fr.guest3ImageDataUrl),
+                },
+              ];
+
+        const loadedImgs = await Promise.all(squadEntries.map((item) => loadImage(item.src)));
+        const halfW = slotW / 2;
+        const halfH = slotH / 2;
+
+        if (loadedImgs.length === 2) {
+          drawCoverImageInRect(ctx, loadedImgs[0], x, y, halfW, slotH, cssFilter, squadEntries[0].isReal);
+          drawCoverImageInRect(ctx, loadedImgs[1], x + halfW, y, halfW, slotH, cssFilter, squadEntries[1].isReal);
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x + halfW, y);
+          ctx.lineTo(x + halfW, y + slotH);
+          ctx.stroke();
+          ctx.restore();
+        } else if (loadedImgs.length === 3) {
+          drawCoverImageInRect(ctx, loadedImgs[0], x, y, halfW, halfH, cssFilter, squadEntries[0].isReal);
+          drawCoverImageInRect(ctx, loadedImgs[1], x + halfW, y, halfW, halfH, cssFilter, squadEntries[1].isReal);
+          drawCoverImageInRect(ctx, loadedImgs[2], x, y + halfH, slotW, halfH, cssFilter, squadEntries[2].isReal);
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x + halfW, y);
+          ctx.lineTo(x + halfW, y + halfH);
+          ctx.moveTo(x, y + halfH);
+          ctx.lineTo(x + slotW, y + halfH);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          drawCoverImageInRect(ctx, loadedImgs[0], x, y, halfW, halfH, cssFilter, squadEntries[0].isReal);
+          drawCoverImageInRect(ctx, loadedImgs[1], x + halfW, y, halfW, halfH, cssFilter, squadEntries[1].isReal);
+          drawCoverImageInRect(ctx, loadedImgs[2], x, y + halfH, halfW, halfH, cssFilter, squadEntries[2].isReal);
+          drawCoverImageInRect(ctx, loadedImgs[3], x + halfW, y + halfH, halfW, halfH, cssFilter, squadEntries[3].isReal);
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x + halfW, y);
+          ctx.lineTo(x + halfW, y + slotH);
+          ctx.moveTo(x, y + halfH);
+          ctx.lineTo(x + slotW, y + halfH);
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (mode === 'duo') {
         const [hostImg, guestImg] = await Promise.all([
           loadImage(sourceUrl),
           loadImage(guestSourceUrl),
         ]);
         const halfW = slotW / 2;
 
-        // Draw Host on Left Half
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(x, y, halfW, slotH);
-        ctx.clip();
-        if (fr.imageDataUrl) {
-          ctx.filter = cssFilter;
-        }
-        const hRatio = hostImg.width / hostImg.height;
-        const halfBoxRatio = halfW / slotH;
-        let hdw = halfW;
-        let hdh = slotH;
-        let hdx = x;
-        let hdy = y;
-        if (hRatio > halfBoxRatio) {
-          hdw = slotH * hRatio;
-          hdx = x - (hdw - halfW) / 2;
-        } else {
-          hdh = halfW / hRatio;
-          hdy = y - (hdh - slotH) / 2;
-        }
-        ctx.drawImage(hostImg, hdx, hdy, hdw, hdh);
-        ctx.restore();
-
-        // Draw Guest on Right Half
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(x + halfW, y, halfW, slotH);
-        ctx.clip();
-        if (fr.guestImageDataUrl) {
-          ctx.filter = cssFilter;
-        }
-        const gRatio = guestImg.width / guestImg.height;
-        let gdw = halfW;
-        let gdh = slotH;
-        let gdx = x + halfW;
-        let gdy = y;
-        if (gRatio > halfBoxRatio) {
-          gdw = slotH * gRatio;
-          gdx = x + halfW - (gdw - halfW) / 2;
-        } else {
-          gdh = halfW / gRatio;
-          gdy = y - (gdh - slotH) / 2;
-        }
-        ctx.drawImage(guestImg, gdx, gdy, gdw, gdh);
-        ctx.restore();
+        drawCoverImageInRect(ctx, hostImg, x, y, halfW, slotH, cssFilter, Boolean(fr.imageDataUrl));
+        drawCoverImageInRect(ctx, guestImg, x + halfW, y, halfW, slotH, cssFilter, Boolean(primaryGuestRaw));
 
         // Clean thin divider
         ctx.save();

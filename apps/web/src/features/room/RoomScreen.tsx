@@ -1,8 +1,8 @@
 import { ClassicProgress } from '../../components/StudioProgress';
 import React, { useEffect, useState } from 'react';
 import {
-  FLIPBOOK_CAPTURE_FRAME_COUNT,
   type BoothMode,
+  type RoomCapacity,
   type RoomConnectionState,
   type ScreenId,
 } from '@momentos/shared';
@@ -21,7 +21,6 @@ interface RoomScreenProps {
   onNavigate: (screen: ScreenId) => void;
 }
 
-
 const ENABLE_HANDFRAME =
   (import.meta as ImportMeta & { env: Record<string, string | undefined> }).env
     .VITE_ENABLE_HANDFRAME === 'true';
@@ -33,18 +32,33 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
   onNavigate,
 }) => {
   const [guestInputCode, setGuestInputCode] = useState('');
+  const [pending, setPending] = useState<'host-duo' | 'host-squad' | 'join' | 'recover' | null>(
+    null
+  );
 
-  const [pending, setPending] = useState<'host' | 'guest' | 'recover' | null>(null);
   useEffect(() => {
     if (!pending) return;
-    if (realtimeState.lastError) setPending(null);
-    else if (realtimeState.snapshot && (pending === 'recover' || realtimeState.role === pending)) {
+    if (realtimeState.lastError) {
       setPending(null);
-      onNavigate(pending === 'host' ? 'frame-select' : 'camera');
+      return;
     }
-  }, [pending, realtimeState.role, realtimeState.snapshot, realtimeState.lastError]);
+    if (!realtimeState.snapshot || !realtimeState.role) return;
+
+    if ((pending === 'host-duo' || pending === 'host-squad') && realtimeState.role === 'host') {
+      setPending(null);
+      onNavigate('frame-select');
+    } else if (pending === 'join' && realtimeState.role !== 'host') {
+      setPending(null);
+      onNavigate('camera');
+    } else if (pending === 'recover') {
+      setPending(null);
+      onNavigate('camera');
+    }
+  }, [pending, realtimeState.role, realtimeState.snapshot, realtimeState.lastError, onNavigate]);
+
   const liveSnapshot = realtimeState.snapshot;
   const savedSession = realtimeClient.getSavedSession();
+  const activeCapacity: RoomCapacity = liveSnapshot?.maxParticipants ?? 2;
 
   const handlePasteCode = async () => {
     try {
@@ -62,17 +76,21 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
     onNavigate('frame-select');
   };
 
-  const handleStartDuoAsHost = () => {
+  const handleStartHostRoom = (maxParticipants: RoomCapacity) => {
     onChangeMode('duo');
-    setPending('host');
-    realtimeClient.createRoom({ displayName: 'Host', mode: 'duo' });
+    setPending(maxParticipants === 4 ? 'host-squad' : 'host-duo');
+    realtimeClient.createRoom({
+      displayName: 'Host',
+      mode: 'duo',
+      maxParticipants,
+    });
   };
 
   const handleJoinGuest = () => {
     const code = guestInputCode.trim().toUpperCase();
     if (!code) return;
     onChangeMode('duo');
-    setPending('guest');
+    setPending('join');
     realtimeClient.joinRoom(code, 'Guest');
   };
 
@@ -87,10 +105,60 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
             Pilih mode photobooth online-mu.
           </h1>
           <p className="text-muted">
-            Langsung foto tanpa akun dan tanpa watermark. Pilih sendiri, berdua real-time,
-            atau Flipbook interaktif.
+            Gratis, tanpa akun, dan tanpa watermark. Pilih foto sendiri (Solo), berdua (Duo),
+            atau bareng gengmu hingga 4 orang (Squad).
           </p>
         </div>
+
+        {/* Active Room Banner if user navigated back without leaving */}
+        {liveSnapshot && (
+          <div
+            className="clean-card surface-light"
+            style={{
+              background: '#EBF4FD',
+              borderColor: '#2563EB',
+              marginBottom: 20,
+              padding: '14px 20px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 12,
+            }}
+          >
+            <div style={{ fontSize: '0.88rem', color: '#18181B' }}>
+              <strong>
+                🟢 Kamu masih terhubung di Room {liveSnapshot.code} (
+                {liveSnapshot.maxParticipants === 4 ? 'Squad · 4 Orang' : 'Duo · 2 Orang'})
+              </strong>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary-pop"
+                style={{ minHeight: 36, padding: '6px 14px', fontSize: '0.8rem' }}
+                onClick={() => onNavigate('camera')}
+              >
+                Kembali ke Kamera
+              </button>
+              <button
+                type="button"
+                className="btn btn-lift"
+                style={{
+                  minHeight: 36,
+                  padding: '6px 14px',
+                  fontSize: '0.8rem',
+                  background: '#FFFFFF',
+                  color: '#DC2626',
+                  borderColor: '#DC2626',
+                }}
+                onClick={() => realtimeClient.leaveRoom()}
+              >
+                Keluar Room
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Recovery Prompt if saved session exists */}
         {!liveSnapshot && savedSession && (
@@ -114,18 +182,28 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
                 {savedSession.role.toUpperCase()})
               </strong>
             </div>
-            <button
-              type="button"
-              className="btn btn-primary-pop"
-              style={{ minHeight: 36, padding: '6px 14px', fontSize: '0.8rem' }}
-              onClick={() => {
-                onChangeMode('duo');
-                setPending('recover');
-                realtimeClient.rejoinSavedSession();
-              }}
-            >
-              Pulihkan Sesi
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary-pop"
+                style={{ minHeight: 36, padding: '6px 14px', fontSize: '0.8rem' }}
+                onClick={() => {
+                  onChangeMode('duo');
+                  setPending('recover');
+                  realtimeClient.rejoinSavedSession();
+                }}
+              >
+                Pulihkan Sesi
+              </button>
+              <button
+                type="button"
+                className="btn btn-lift"
+                style={{ minHeight: 36, padding: '6px 12px', fontSize: '0.78rem' }}
+                onClick={() => realtimeClient.leaveRoom()}
+              >
+                Abaikan
+              </button>
+            </div>
           </div>
         )}
 
@@ -147,19 +225,19 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
           </div>
         )}
 
-        {/* 3 Clean Mode Cards (Night-mode contrast safe!) */}
+        {/* 3 Clean Booth Cards following Gambar 1 framework (Solo / Duo / Squad) */}
         <div className="grid-3" style={{ marginBottom: 22 }}>
           {/* 1. Solo Booth */}
           <div
             className={`clean-card interactive ${
-              mode === 'solo' ? 'card-tone-rose surface-light' : 'card-tone-neutral'
+              mode === 'solo' && !liveSnapshot ? 'card-tone-rose surface-light' : 'card-tone-neutral'
             }`}
             style={{
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
               gap: 18,
-              borderColor: mode === 'solo' ? '#BC4374' : undefined,
+              borderColor: mode === 'solo' && !liveSnapshot ? '#BC4374' : undefined,
             }}
           >
             <div>
@@ -174,12 +252,14 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
                 <span
                   className="pill-tag"
                   style={{
-                    fontSize: '0.7rem',
-                    background: '#FFFFFF',
-                    color: '#18181B',
+                    fontSize: '0.72rem',
+                    background: '#FCEEF3',
+                    color: '#9E2B59',
+                    borderColor: '#E5B4C9',
+                    fontWeight: 700,
                   }}
                 >
-                  1 Peserta
+                  👤 1 Peserta
                 </span>
                 <MiniCameraStripIcon accentColor="#C93B6B" size={34} />
               </div>
@@ -187,8 +267,8 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
                 Solo Booth
               </h2>
               <p className="text-muted" style={{ fontSize: '0.9rem' }}>
-                Photobooth instan khusus untukmu sendiri. Pilih gaya frame, berpose, hias,
-                lalu unduh seketika.
+                Photobooth online instan khusus untukmu sendiri. Pilih gaya frame, berpose,
+                hias stiker, lalu simpan seketika.
               </p>
             </div>
 
@@ -198,21 +278,23 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
               style={{ width: '100%' }}
               onClick={handleStartSolo}
             >
-              Mulai Solo
+              Mulai Solo ↗
             </button>
           </div>
 
-          {/* 2. Duo Booth (No name input, enters directly as Host) */}
+          {/* 2. Duo Booth (2 Peserta) */}
           <div
             className={`clean-card interactive ${
-              mode === 'duo' ? 'card-tone-sky surface-light' : 'card-tone-neutral'
+              mode === 'duo' && activeCapacity === 2
+                ? 'card-tone-sky surface-light'
+                : 'card-tone-sky surface-light'
             }`}
             style={{
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
               gap: 18,
-              borderColor: mode === 'duo' ? '#2563EB' : undefined,
+              borderColor: mode === 'duo' && activeCapacity === 2 ? '#2563EB' : undefined,
             }}
           >
             <div>
@@ -222,27 +304,29 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   marginBottom: 14,
+                  gap: 8,
                 }}
               >
                 <span
                   className="pill-tag"
                   style={{
-                    fontSize: '0.7rem',
+                    fontSize: '0.72rem',
                     background: '#BC4374',
                     color: '#FFFFFF',
                     borderColor: '#BC4374',
+                    fontWeight: 700,
                   }}
                 >
-                  ★ Populer · Host + Guest
+                  ★ Populer · 2 Orang
                 </span>
                 <MiniCameraStripIcon accentColor="#7AB3EF" size={34} />
               </div>
               <h2 className="heading-h2" style={{ marginBottom: 8 }}>
-                Duo Booth (Room Privat)
+                Duo Booth
               </h2>
               <p className="text-muted" style={{ fontSize: '0.9rem' }}>
-                Foto real-time berdua jarak jauh dengan 1 teman. Langsung jadi Host dan
-                bagikan kode atau link undangan dari kamera.
+                Photobooth online jarak jauh untuk 2 orang. Foto real-time berdua bersama
+                pasangan atau sahabat favoritmu.
               </p>
             </div>
 
@@ -250,20 +334,22 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
               type="button"
               className="btn btn-secondary-pop"
               style={{ width: '100%' }}
-              disabled={Boolean(pending) || realtimeState.transport === 'connecting'} onClick={handleStartDuoAsHost}
+              disabled={Boolean(pending) || realtimeState.transport === 'connecting'}
+              onClick={() => handleStartHostRoom(2)}
             >
-              Buat Room Duo (Host)
+              Buat Room Duo (2 Orang) ↗
             </button>
           </div>
 
-          {/* 3. Flipbook Studio */}
+          {/* 3. Squad Booth (3–4 Peserta) */}
           <div
-            className="clean-card interactive card-tone-cream surface-light"
+            className="clean-card interactive card-tone-sage surface-light"
             style={{
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
               gap: 18,
+              borderColor: mode === 'duo' && activeCapacity === 4 ? '#32734C' : undefined,
             }}
           >
             <div>
@@ -273,26 +359,29 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   marginBottom: 14,
+                  gap: 8,
                 }}
               >
                 <span
                   className="pill-tag"
                   style={{
-                    fontSize: '0.7rem',
+                    fontSize: '0.72rem',
                     background: '#FFFFFF',
-                    color: '#18181B',
+                    color: '#1F4D34',
+                    borderColor: '#9DC4AC',
+                    fontWeight: 700,
                   }}
                 >
-                  🎞️ Gerak · {FLIPBOOK_CAPTURE_FRAME_COUNT} Frame
+                  👥 Grup · 3–4 Orang
                 </span>
-                <MiniCameraStripIcon accentColor="#B6834D" size={34} />
+                <MiniCameraStripIcon accentColor="#558B6E" size={34} />
               </div>
               <h2 className="heading-h2" style={{ marginBottom: 8 }}>
-                Flipbook Studio ✨
+                Squad Booth
               </h2>
               <p className="text-muted" style={{ fontSize: '0.9rem' }}>
-                Rekam klip pendek dengan efek interaktif, pecah otomatis jadi buku flipbook,
-                dan ekspor ke GIF/MP4.
+                Photobooth online jarak jauh untuk 3 atau 4 orang. Undang satu geng masuk ke
+                viewfinder kuadran 2×2 secara sinkron.
               </p>
             </div>
 
@@ -300,9 +389,10 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
               type="button"
               className="btn btn-lift"
               style={{ width: '100%', background: '#FFFFFF', color: '#18181B' }}
-              onClick={() => onNavigate('flipbook')}
+              disabled={Boolean(pending) || realtimeState.transport === 'connecting'}
+              onClick={() => handleStartHostRoom(4)}
             >
-              Buka Flipbook
+              Buat Room Squad (4 Orang) ↗
             </button>
           </div>
         </div>
@@ -315,7 +405,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
           </div>
         )}
 
-        {/* Single Sleek "Punya Kode Room?" Join Bar (Adaptive card-tone-neutral for Night Mode!) */}
+        {/* Bottom "Punya Kode Room?" Join Bar (Works for both Duo 2 & Squad 4 rooms) */}
         <div
           className="clean-card card-tone-neutral"
           style={{
@@ -327,12 +417,32 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
             gap: 14,
           }}
         >
-          <div style={{ minWidth: 200 }}>
-            <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>
-              Masuk dengan kode (Guest)
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 220 }}>
+            <div
+              aria-hidden="true"
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 12,
+                border: '1.5px solid #18181B',
+                background: '#ECF3ED',
+                color: '#18181B',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '1.15rem',
+                flexShrink: 0,
+              }}
+            >
+              🔑
             </div>
-            <div className="text-muted" style={{ fontSize: '0.82rem' }}>
-              Masukkan kode dari temanmu untuk langsung bergabung ke kamera Duo sebagai Guest.
+            <div>
+              <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>
+                Punya Kode Room?
+              </div>
+              <div className="text-muted" style={{ fontSize: '0.82rem' }}>
+                Masukkan kode booth untuk bergabung ke room Duo (2 orang) atau Squad (4 orang).
+              </div>
             </div>
           </div>
 
@@ -353,8 +463,13 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
               aria-label="Masukkan kode room"
               value={guestInputCode}
               onChange={(e) => setGuestInputCode(e.target.value.toUpperCase())}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && guestInputCode.trim()) {
+                  handleJoinGuest();
+                }
+              }}
               style={{
-                minWidth: 185,
+                minWidth: 195,
                 height: 42,
                 padding: '0 16px',
                 borderRadius: 999,
@@ -382,12 +497,23 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
               disabled={!guestInputCode.trim() || Boolean(pending) || realtimeState.transport === 'connecting'}
               onClick={handleJoinGuest}
             >
-              Gabung
+              Gabung →
             </button>
           </div>
         </div>
 
-        {pending && <p role="status">{pending === 'host' ? 'Membuat room sebagai Host…' : pending === 'recover' ? 'Memulihkan sesi…' : 'Mencari room untuk Guest…'}</p>}
+        {pending && (
+          <p role="status" style={{ marginTop: 12, textAlign: 'center', fontWeight: 700, fontSize: '0.86rem' }}>
+            {pending === 'host-squad'
+              ? 'Membuat room Squad (4 orang) sebagai Host…'
+              : pending === 'host-duo'
+              ? 'Membuat room Duo (2 orang) sebagai Host…'
+              : pending === 'recover'
+              ? 'Memulihkan sesi…'
+              : 'Menghubungkan ke room…'}
+          </p>
+        )}
+
         {/* Subtle Realtime Transport Footer */}
         <div
           style={{
@@ -404,7 +530,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
           <span>
             Sinyal Room:{' '}
             {realtimeState.transport === 'websocket'
-              ? '🟢 Server Duo terhubung'
+              ? '🟢 Server Duo & Squad terhubung'
               : '🟡 Mode lokal di perangkat ini'}
           </span>
           {liveSnapshot && (

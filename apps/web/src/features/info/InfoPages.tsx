@@ -180,13 +180,13 @@ export const ModesInfoPage: React.FC<InfoPageProps> = ({
     <div className="page-stack">
       <section>
         <div className="page-intro">
-          <span className="eyebrow-text">Pilihan Sesi · Solo &amp; Duo</span>
+          <span className="eyebrow-text">Pilihan Sesi · Solo, Duo &amp; Squad</span>
           <h1 className="heading-display" style={{ marginBottom: 16 }}>
-            Satu studio untuk foto <span className="font-upright-serif">sendiri</span> maupun berdua.
+            Satu studio untuk foto <span className="font-upright-serif">sendiri</span> maupun bersama.
           </h1>
           <p className="text-muted" style={{ fontSize: '1.05rem' }}>
             Momentos Clip mengutamakan pengalaman Classic Photobooth yang ringan: mulai dari
-            Solo yang instan hingga Duo untuk pasangan, sahabat, dan keluarga jarak jauh.
+            Solo yang instan hingga Room Duo (2 orang) dan Squad (4 orang) jarak jauh.
           </p>
         </div>
 
@@ -224,25 +224,26 @@ export const ModesInfoPage: React.FC<InfoPageProps> = ({
             </button>
           </div>
 
-          {/* Kartu Detail Duo */}
+          {/* Kartu Detail Duo & Squad (2 & 4 Orang) */}
           <div className="clean-card interactive" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 24 }}>
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-                <span className="pill-tag">2 Peserta · Host + Guest Sinkron</span>
+                <span className="pill-tag">2 &amp; 4 Peserta · Duo &amp; Squad Sinkron</span>
                 <MiniCameraStripIcon size={54} variant="retro" />
               </div>
               <h2 className="heading-h1" style={{ marginBottom: 12 }}>
-                Classic Duo Booth
+                Classic Duo &amp; Squad Booth
               </h2>
               <p className="text-muted" style={{ marginBottom: 20 }}>
-                Dirancang khusus untuk dua orang dari dua perangkat berbeda. Host
-                membuat kode undangan privat, Guest bergabung, lalu kalian berpose
-                bersama dan menghias strip di satu kanvas kolaboratif.
+                Dirancang untuk berpose bersama dari perangkat berbeda—baik berdua (Duo · 2 orang)
+                maupun ramai-ramai bareng gengmu (Squad · 3 sampai 4 orang). Host membuat kode
+                undangan privat, teman bergabung, dan kapasitas 2 atau 4 orang bisa di-switch
+                langsung dari dalam room.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <span>✓ Kode room privat dengan batas tegas maksimal 2 peserta</span>
+                <span>✓ Pilihan Room Duo (2 peserta) &amp; Squad (hingga 4 peserta)</span>
+                <span>✓ Bebas switch mode 2 ↔ 4 orang langsung di dalam room</span>
                 <span>✓ Hitung mundur sinkron yang dimulai Host</span>
-                <span>✓ Persetujuan Host saat Guest meminta retake pose</span>
                 <span>✓ Editor kolaboratif dengan Personal Undo masing-masing</span>
               </div>
             </div>
@@ -253,7 +254,7 @@ export const ModesInfoPage: React.FC<InfoPageProps> = ({
               style={{ width: '100%' }}
               onClick={() => onStartMode('duo', 'room')}
             >
-              Buat atau Gabung Room Duo
+              Buat atau Gabung Room Duo &amp; Squad
             </button>
           </div>
         </div>

@@ -207,6 +207,8 @@ export interface CapturedFrame {
   retakeCount: number;
   imageDataUrl?: string;
   guestImageDataUrl?: string;
+  guest2ImageDataUrl?: string;
+  guest3ImageDataUrl?: string;
 }
 
 export type StickerCategory = 'sticker' | 'emoticon' | 'stamp' | 'tape';
@@ -215,7 +217,7 @@ export interface StickerItem {
   id: string;
   emoji: string;
   label: string;
-  owner: 'host' | 'guest';
+  owner: ParticipantRole;
   active: boolean;
   category?: StickerCategory;
   badgeText?: string;
@@ -333,9 +335,16 @@ export interface ClassicCameraEffectChange {
   accessory?: DuoCameraAccessoryChange;
 }
 
+export const DEFAULT_DUO_CAMERA_ACCESSORIES: DuoCameraAccessories = {
+  host: 'none',
+  guest: 'none',
+  guest2: 'none',
+  guest3: 'none',
+};
+
 export const DEFAULT_CLASSIC_CAMERA_EFFECTS: ClassicCameraEffects = {
   overlay: 'none',
-  accessories: { host: 'none', guest: 'none' },
+  accessories: { ...DEFAULT_DUO_CAMERA_ACCESSORIES },
 };
 
 export function updateClassicCameraEffects(current: ClassicCameraEffects, change: ClassicCameraEffectChange): ClassicCameraEffects {
@@ -472,7 +481,20 @@ export const FLIPBOOK_PRESETS: FlipbookPreset[] = [
  * Tahap 4 — Realtime Room, Signaling & Synchronization Contracts
  * ==========================================================================*/
 
-export type ParticipantRole = 'host' | 'guest';
+export const PARTICIPANT_ROLES = ['host', 'guest', 'guest2', 'guest3'] as const;
+export type ParticipantRole = (typeof PARTICIPANT_ROLES)[number];
+export type RoomCapacity = 2 | 4;
+
+export function getAllowedParticipantRoles(maxParticipants: RoomCapacity = 2): readonly ParticipantRole[] {
+  return maxParticipants === 4 ? PARTICIPANT_ROLES : (['host', 'guest'] as const);
+}
+
+export function getParticipantRoleLabel(role: ParticipantRole, maxParticipants: RoomCapacity = 2): string {
+  if (role === 'host') return 'Host';
+  if (role === 'guest') return maxParticipants === 4 ? 'Guest 1' : 'Guest';
+  if (role === 'guest2') return 'Guest 2';
+  return 'Guest 3';
+}
 
 export type RoomSessionPhase =
   | 'waiting'
@@ -517,6 +539,8 @@ export interface SyncedFrameMedia {
   frameIndex: number;
   hostDataUrl?: string;
   guestDataUrl?: string;
+  guest2DataUrl?: string;
+  guest3DataUrl?: string;
   updatedAt: number;
 }
 
@@ -572,6 +596,7 @@ export interface AuthoritativeRoomSnapshot {
   code: string;
   version: number;
   mode: BoothMode;
+  maxParticipants: RoomCapacity;
   phase: RoomSessionPhase;
   connectionState: RoomConnectionState;
   createdAt: number;
@@ -601,6 +626,7 @@ export type ClientToServerMessage =
       type: 'room:create';
       displayName?: string;
       mode?: BoothMode;
+      maxParticipants?: RoomCapacity;
       takeCount?: number;
       selectedFilter?: PhotoFilterId;
     }
@@ -623,6 +649,7 @@ export type ClientToServerMessage =
     }
   | {
       type: 'session:config';
+      maxParticipants?: RoomCapacity;
       takeCount?: number;
       selectedFilter?: PhotoFilterId;
       classicCameraEffect?: ClassicCameraEffectChange;
@@ -678,11 +705,19 @@ export type ClientToServerMessage =
     }
   | {
       type: 'webrtc:signal';
+      toRole?: ParticipantRole;
       signal: WebRtcSignalPayload;
     };
 
 export type ServerToClientMessage =
   | { type: 'frame:media'; role: ParticipantRole; frameIndex: number; dataUrl: string }
+  | {
+      type: 'room:notice';
+      kind: 'join' | 'leave' | 'capacity';
+      role: ParticipantRole;
+      displayName: string;
+      message: string;
+    }
   | { type: 'room:ready'; code: string; version: number; phase: RoomSessionPhase; participants: RoomParticipant[] }
   | { type: 'room:turn'; urls: string; username: string; credential: string }
   | {
@@ -711,6 +746,7 @@ export type ServerToClientMessage =
   | {
       type: 'webrtc:signal';
       fromRole: ParticipantRole;
+      toRole?: ParticipantRole;
       signal: WebRtcSignalPayload;
     }
   | {
