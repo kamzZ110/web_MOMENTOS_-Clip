@@ -200,7 +200,7 @@ test('roomHandler emits floating notice events on join/leave/capacity and routes
   assert.equal(inbox.get(g1Conn).filter((m) => m.type === 'webrtc:signal').length, 0);
   assert.equal(inbox.get(g2Conn).filter((m) => m.type === 'webrtc:signal').length, 1);
 
-  // Verify Zod validation accepts Squad roles, maxParticipants, and toRole
+  // Verify Zod validation accepts Squad roles, maxParticipants, toRole, renegotiate, and peer:preview
   assert.ok(parseMessage(JSON.stringify({ type: 'room:create', mode: 'duo', maxParticipants: 4 })));
   assert.ok(parseMessage(JSON.stringify({ type: 'session:config', maxParticipants: 2 })));
   assert.ok(
@@ -212,4 +212,22 @@ test('roomHandler emits floating notice events on join/leave/capacity and routes
       })
     )
   );
+  assert.ok(
+    parseMessage(
+      JSON.stringify({
+        type: 'webrtc:signal',
+        toRole: 'host',
+        signal: { kind: 'renegotiate' },
+      })
+    )
+  );
+  const previewJpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  assert.ok(parseMessage(JSON.stringify({ type: 'peer:preview', dataUrl: previewJpeg })));
+
+  // Verify peer:preview broadcasts live fallback frame to other peers in the room
+  inbox.get(hostConn).length = 0;
+  inbox.get(g1Conn).length = 0;
+  handleRoomMessage(hub, g2Conn, { type: 'peer:preview', dataUrl: previewJpeg });
+  assert.equal(inbox.get(hostConn).filter((m) => m.type === 'peer:preview' && m.fromRole === 'guest2').length, 1);
+  assert.equal(inbox.get(g1Conn).filter((m) => m.type === 'peer:preview' && m.fromRole === 'guest2').length, 1);
 });

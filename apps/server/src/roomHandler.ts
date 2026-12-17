@@ -343,5 +343,15 @@ export function handleRoomMessage<T extends RoomConn>(
       );
       return;
     }
+
+    case 'peer:preview': {
+      if (!conn.roomCode || !conn.role) return;
+      hub.broadcastRoom(
+        conn.roomCode,
+        { type: 'peer:preview', fromRole: conn.role, dataUrl: msg.dataUrl },
+        conn
+      );
+      return;
+    }
   }
 }

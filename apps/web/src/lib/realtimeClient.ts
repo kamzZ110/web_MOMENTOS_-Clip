@@ -60,6 +60,8 @@ export interface RealtimeClientState {
   remoteAudioStream: MediaStream | null;
   remoteStreams: Partial<Record<ParticipantRole, MediaStream>>;
   remoteAudioStreams: Partial<Record<ParticipantRole, MediaStream>>;
+  remotePreviews: Partial<Record<ParticipantRole, string>>;
+  peerStates: Partial<Record<ParticipantRole, RTCPeerConnectionState>>;
   dataChannelOpen: boolean;
 }
 
@@ -122,7 +124,12 @@ class MomentosRealtimeClient {
   private peers = new Map<ParticipantRole, RTCPeerConnection>();
   private dataChannels = new Map<ParticipantRole, RTCDataChannel>();
   private pendingIceByPeer = new Map<ParticipantRole, RTCIceCandidateInit[]>();
+  private signalQueueByPeer = new Map<ParticipantRole, Promise<void>>();
+  private disconnectTimers = new Map<ParticipantRole, number>();
+  private peerHadInitialTrack = new Set<ParticipantRole>();
   private knownParticipantIds = new Map<ParticipantRole, string>();
+  private wsReconnectTimer: number | null = null;
+  private wsReconnectAttempts = 0;
   private localStream: MediaStream | null = null;
   private microphoneTrack: MediaStreamTrack | null = null;
   private receivedRoles = new Set<ParticipantRole>();
@@ -173,6 +180,8 @@ class MomentosRealtimeClient {
     remoteAudioStream: null,
     remoteStreams: {},
     remoteAudioStreams: {},
+    remotePreviews: {},
+    peerStates: {},
     dataChannelOpen: false,
   };
 
@@ -272,6 +281,11 @@ class MomentosRealtimeClient {
       this.ws = ws;
 
       ws.onopen = () => {
+        if (this.wsReconnectTimer !== null) {
+          window.clearTimeout(this.wsReconnectTimer);
+          this.wsReconnectTimer = null;
+        }
+        this.wsReconnectAttempts = 0;
         this.patchState({ transport: 'websocket', lastError: null });
         this.startClockSync();
         const saved = this.getSavedSession();
@@ -303,7 +317,19 @@ class MomentosRealtimeClient {
         if (this.ws !== ws) return;
         this.ws = null;
         this.stopClockSync();
-        this.patchState({ lastScheduledCountdown: null, transport: 'broadcast-fallback' });
+        const saved = this.getSavedSession();
+        this.patchState({
+          lastScheduledCountdown: null,
+          transport: saved ? 'connecting' : 'broadcast-fallback',
+        });
+        if (saved && typeof window !== 'undefined') {
+          if (this.wsReconnectTimer !== null) window.clearTimeout(this.wsReconnectTimer);
+          const delay = Math.min(4500, Math.round(650 * Math.pow(1.6, this.wsReconnectAttempts++)));
+          this.wsReconnectTimer = window.setTimeout(() => {
+            this.wsReconnectTimer = null;
+            if (this.getSavedSession()) this.connectWebSocket();
+          }, delay);
+        }
       };
     } catch {
       this.patchState({ transport: 'broadcast-fallback' });
@@ -460,6 +486,7 @@ class MomentosRealtimeClient {
   public rejoinSavedSession(): void {
     const saved = this.getSavedSession();
     if (!saved) return;
+    if (this.reconnectForEntry(() => this.rejoinSavedSession())) return;
 
     const sent = this.sendWs({
       type: 'room:rejoin',
@@ -474,6 +501,11 @@ class MomentosRealtimeClient {
 
   private resetRoomSession(lastError: string | null = null): void {
     window.clearTimeout(this.countdownTimer);
+    if (this.wsReconnectTimer !== null) {
+      window.clearTimeout(this.wsReconnectTimer);
+      this.wsReconnectTimer = null;
+    }
+    this.wsReconnectAttempts = 0;
     this.microphoneTrack?.stop();
     this.microphoneTrack = null;
     this.bc?.close();
@@ -495,6 +527,8 @@ class MomentosRealtimeClient {
       remoteAudioStream: null,
       remoteStreams: {},
       remoteAudioStreams: {},
+      remotePreviews: {},
+      peerStates: {},
       dataChannelOpen: false,
     });
   }
@@ -697,17 +731,52 @@ class MomentosRealtimeClient {
     if (!this.turnServer || this.state.role !== 'host') return;
     this.patchState({ forceTurnRelay: force });
     if (this.peers.size > 0) {
-      this.cleanupWebRtc();
-      this.reconcilePeersWithSnapshot(this.state.snapshot);
+      void this.startWebRtcNegotiation();
     }
   }
 
+  private getLiveLocalVideoTrack(): MediaStreamTrack | null {
+    return (
+      this.localStream
+        ?.getVideoTracks()
+        .find((candidate) => candidate.readyState === 'live') ?? null
+    );
+  }
+
   public attachLocalStream(stream: MediaStream | null): void {
+    const prevTrack = this.getLiveLocalVideoTrack();
     this.localStream = stream;
+    const nextTrack = this.getLiveLocalVideoTrack();
+
     for (const [peerRole, pc] of this.peers.entries()) {
-      void this.attachCameraTrack(pc).catch(() => {
-        if (this.peers.get(peerRole) === pc) this.recomputePeerDerivedState();
-      });
+      void this.attachCameraTrack(pc)
+        .then(() => {
+          // If our camera wasn't ready when the initial SDP ran, renegotiate cleanly
+          // so all browsers receive a full SSRC-bound video stream without staying muted/black.
+          if (nextTrack && (!this.peerHadInitialTrack.has(peerRole) || prevTrack?.id !== nextTrack.id)) {
+            this.peerHadInitialTrack.add(peerRole);
+            if (pc.connectionState !== 'connected') {
+              this.requestPeerReconnect(peerRole);
+            }
+          }
+        })
+        .catch(() => {
+          if (this.peers.get(peerRole) === pc) this.recomputePeerDerivedState();
+        });
+    }
+
+    // If we are already in a room with connected peers and a live track just became ready,
+    // ensure every connected peer has an active or negotiating peer connection.
+    if (nextTrack && !prevTrack && this.state.snapshot && this.state.role) {
+      const connectedOthers = this.state.snapshot.participants.filter(
+        (p) => p.connected && p.role !== this.state.role
+      );
+      for (const other of connectedOthers) {
+        const pc = this.peers.get(other.role);
+        if (!pc || pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
+          this.requestPeerReconnect(other.role);
+        }
+      }
     }
   }
 
@@ -729,14 +798,15 @@ class MomentosRealtimeClient {
   private async attachCameraTrack(pc: RTCPeerConnection): Promise<void> {
     const video = pc.getTransceivers().find((transceiver) => transceiver.receiver.track.kind === 'video');
     if (!video) return;
-    const track = this.localStream?.getVideoTracks().find((candidate) => candidate.readyState === 'live') ?? null;
+    const track = this.getLiveLocalVideoTrack();
+    video.direction = 'sendrecv';
     await video.sender.replaceTrack(track);
   }
 
   private getIceConfig(): RTCConfiguration {
     const stunList = (
       VITE_ENV.VITE_STUN_URLS ||
-      'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302'
+      'stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun2.l.google.com:19302'
     )
       .split(',')
       .map((s) => s.trim())
@@ -751,9 +821,75 @@ class MomentosRealtimeClient {
     };
   }
 
+  private enqueuePeerTask(peerRole: ParticipantRole, task: () => Promise<void>): void {
+    const prev = this.signalQueueByPeer.get(peerRole) ?? Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(task)
+      .catch(() => {});
+    this.signalQueueByPeer.set(peerRole, next);
+  }
+
+  private clearDisconnectTimer(peerRole: ParticipantRole): void {
+    const timer = this.disconnectTimers.get(peerRole);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      this.disconnectTimers.delete(peerRole);
+    }
+  }
+
+  private requestPeerReconnect(peerRole: ParticipantRole): void {
+    const snap = this.state.snapshot;
+    const myRole = this.state.role;
+    if (!snap || !myRole || peerRole === myRole) return;
+    const isPeerOnline = snap.participants.some((p) => p.role === peerRole && p.connected);
+    if (!isPeerOnline) return;
+
+    if (this.isOffererFor(peerRole)) {
+      this.negotiateWithPeer(peerRole);
+    } else {
+      this.closePeer(peerRole, true);
+      this.sendWebRtcSignal(peerRole, { kind: 'renegotiate' });
+    }
+  }
+
+  public needsPreviewFallback(): boolean {
+    const snap = this.state.snapshot;
+    const myRole = this.state.role;
+    if (!snap || !myRole || snap.mode !== 'duo') return false;
+    const connectedOthers = snap.participants.filter(
+      (p) => p.connected && p.role !== myRole
+    );
+    if (connectedOthers.length === 0) return false;
+
+    for (const other of connectedOthers) {
+      const pc = this.peers.get(other.role);
+      if (!pc || pc.connectionState !== 'connected') return true;
+      const remoteVideo = this.state.remoteStreams[other.role]?.getVideoTracks()[0];
+      if (!remoteVideo || remoteVideo.readyState !== 'live' || remoteVideo.muted) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  public sendPreviewFrame(dataUrl: string): void {
+    if (!dataUrl || !this.state.snapshot || !this.state.role) return;
+    const sent = this.sendWs({ type: 'peer:preview', dataUrl });
+    if (!sent && this.bc) {
+      this.bc.postMessage({
+        type: 'bc:preview',
+        code: this.state.snapshot.code,
+        fromRole: this.state.role,
+        dataUrl,
+      });
+    }
+  }
+
   private recomputePeerDerivedState(
     nextStreams: Partial<Record<ParticipantRole, MediaStream>> = this.state.remoteStreams,
-    nextAudios: Partial<Record<ParticipantRole, MediaStream>> = this.state.remoteAudioStreams
+    nextAudios: Partial<Record<ParticipantRole, MediaStream>> = this.state.remoteAudioStreams,
+    nextPreviews: Partial<Record<ParticipantRole, string>> = this.state.remotePreviews
   ): void {
     const primaryVideo =
       nextStreams.guest ??
@@ -767,6 +903,11 @@ class MomentosRealtimeClient {
       nextAudios.guest2 ??
       nextAudios.guest3 ??
       null;
+
+    const peerStates: Partial<Record<ParticipantRole, RTCPeerConnectionState>> = {};
+    for (const [role, pc] of this.peers.entries()) {
+      peerStates[role] = pc.connectionState;
+    }
 
     const pcs = Array.from(this.peers.values());
     const anyConnected = pcs.some((p) => p.connectionState === 'connected');
@@ -797,6 +938,8 @@ class MomentosRealtimeClient {
     this.patchState({
       remoteStreams: nextStreams,
       remoteAudioStreams: nextAudios,
+      remotePreviews: nextPreviews,
+      peerStates,
       remoteStream: primaryVideo,
       remoteAudioStream: primaryAudio,
       webrtcState,
@@ -804,7 +947,9 @@ class MomentosRealtimeClient {
     });
   }
 
-  private closePeer(peerRole: ParticipantRole, emitState = true): void {
+  private closePeer(peerRole: ParticipantRole, emitState = true, keepPreview = false): void {
+    this.clearDisconnectTimer(peerRole);
+    this.peerHadInitialTrack.delete(peerRole);
     const dc = this.dataChannels.get(peerRole);
     if (dc) {
       try {
@@ -827,16 +972,21 @@ class MomentosRealtimeClient {
 
     const nextStreams = { ...this.state.remoteStreams };
     const nextAudios = { ...this.state.remoteAudioStreams };
+    const nextPreviews = { ...this.state.remotePreviews };
     delete nextStreams[peerRole];
     delete nextAudios[peerRole];
+    if (!keepPreview) {
+      delete nextPreviews[peerRole];
+    }
 
     if (emitState) {
-      this.recomputePeerDerivedState(nextStreams, nextAudios);
+      this.recomputePeerDerivedState(nextStreams, nextAudios, nextPreviews);
     } else {
       this.state = {
         ...this.state,
         remoteStreams: nextStreams,
         remoteAudioStreams: nextAudios,
+        remotePreviews: nextPreviews,
       };
     }
   }
@@ -849,7 +999,7 @@ class MomentosRealtimeClient {
     this.peers.set(peerRole, pc);
 
     pc.onicecandidate = (ev) => {
-      if (this.peers.get(peerRole) === pc && ev.candidate) {
+      if (this.peers.get(peerRole) === pc && ev.candidate && ev.candidate.candidate) {
         this.sendWebRtcSignal(peerRole, {
           kind: 'ice',
           candidate: ev.candidate.toJSON() as unknown as Record<string, unknown>,
@@ -859,20 +1009,72 @@ class MomentosRealtimeClient {
 
     pc.ontrack = (ev) => {
       if (this.peers.get(peerRole) !== pc) return;
-      const stream = new MediaStream([ev.track]);
-      if (ev.track.kind === 'audio') {
-        const nextAudios = { ...this.state.remoteAudioStreams, [peerRole]: stream };
-        this.recomputePeerDerivedState(this.state.remoteStreams, nextAudios);
-      } else {
-        const nextStreams = { ...this.state.remoteStreams, [peerRole]: stream };
-        this.recomputePeerDerivedState(nextStreams, this.state.remoteAudioStreams);
-      }
+      const track = ev.track;
+      const stream = ev.streams?.[0] ? new MediaStream([track]) : new MediaStream([track]);
+
+      const publishTrack = () => {
+        if (this.peers.get(peerRole) !== pc) return;
+        if (track.kind === 'audio') {
+          const nextAudios = { ...this.state.remoteAudioStreams, [peerRole]: new MediaStream([track]) };
+          this.recomputePeerDerivedState(this.state.remoteStreams, nextAudios, this.state.remotePreviews);
+        } else {
+          const nextStreams = { ...this.state.remoteStreams, [peerRole]: new MediaStream([track]) };
+          this.recomputePeerDerivedState(nextStreams, this.state.remoteAudioStreams, this.state.remotePreviews);
+        }
+      };
+
+      track.onunmute = () => publishTrack();
+      track.onmute = () => {
+        if (this.peers.get(peerRole) === pc) this.recomputePeerDerivedState();
+      };
+      publishTrack();
+
+      // Suppress unused variable warning while keeping stream reference valid
+      void stream;
     };
 
-    pc.onconnectionstatechange = () => {
+    const handleHealthChange = () => {
       if (this.peers.get(peerRole) !== pc) return;
+      const st = pc.connectionState;
+      const iceSt = pc.iceConnectionState;
+
+      if (st === 'connected' || iceSt === 'connected' || iceSt === 'completed') {
+        this.clearDisconnectTimer(peerRole);
+      } else if (st === 'failed' || iceSt === 'failed') {
+        this.clearDisconnectTimer(peerRole);
+        if (this.turnServer && !this.state.forceTurnRelay) {
+          this.state = { ...this.state, forceTurnRelay: true };
+        }
+        const retryTimer = window.setTimeout(() => {
+          if (this.peers.get(peerRole) === pc) {
+            this.requestPeerReconnect(peerRole);
+          }
+        }, 1200);
+        this.disconnectTimers.set(peerRole, retryTimer);
+      } else if (st === 'disconnected' || iceSt === 'disconnected') {
+        if (!this.disconnectTimers.has(peerRole)) {
+          const healTimer = window.setTimeout(() => {
+            this.disconnectTimers.delete(peerRole);
+            const currentPc = this.peers.get(peerRole);
+            if (
+              currentPc === pc &&
+              (pc.connectionState === 'disconnected' ||
+                pc.connectionState === 'failed' ||
+                pc.iceConnectionState === 'disconnected' ||
+                pc.iceConnectionState === 'failed')
+            ) {
+              this.requestPeerReconnect(peerRole);
+            }
+          }, 2800);
+          this.disconnectTimers.set(peerRole, healTimer);
+        }
+      }
+
       this.recomputePeerDerivedState();
     };
+
+    pc.onconnectionstatechange = handleHealthChange;
+    pc.oniceconnectionstatechange = handleHealthChange;
 
     pc.ondatachannel = (ev) => {
       if (this.peers.get(peerRole) === pc) this.setupDataChannel(peerRole, ev.channel);
@@ -970,21 +1172,23 @@ class MomentosRealtimeClient {
     return PARTICIPANT_ROLES.indexOf(myRole) < PARTICIPANT_ROLES.indexOf(peerRole);
   }
 
-  private async negotiateWithPeer(peerRole: ParticipantRole): Promise<void> {
+  private async performOfferToPeer(peerRole: ParticipantRole): Promise<void> {
     if (!this.isOffererFor(peerRole) || typeof RTCPeerConnection === 'undefined') return;
-    this.closePeer(peerRole, false);
+    this.closePeer(peerRole, false, true);
 
     const pc = this.ensurePeerConnection(peerRole);
-    this.recomputePeerDerivedState();
+    const liveVideo = this.getLiveLocalVideoTrack();
+    if (liveVideo) this.peerHadInitialTrack.add(peerRole);
 
-    pc.addTransceiver('video', { direction: 'sendrecv' });
-    pc.addTransceiver('audio', { direction: 'sendrecv' });
+    const streamList = this.localStream ? [this.localStream] : [];
+    pc.addTransceiver(liveVideo ?? 'video', { direction: 'sendrecv', streams: streamList });
+    pc.addTransceiver(this.microphoneTrack ?? 'audio', { direction: 'sendrecv', streams: streamList });
+
     const channel = pc.createDataChannel('momentos-duo-frames', { ordered: true });
     this.setupDataChannel(peerRole, channel);
+    this.recomputePeerDerivedState();
 
     try {
-      await this.attachCameraTrack(pc);
-      await this.attachMicrophoneToPeer(pc);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       if (this.peers.get(peerRole) !== pc) return;
@@ -997,15 +1201,36 @@ class MomentosRealtimeClient {
     }
   }
 
-  public async startWebRtcNegotiation(): Promise<void> {
-    this.reconcilePeersWithSnapshot(this.state.snapshot);
+  private negotiateWithPeer(peerRole: ParticipantRole): void {
+    this.enqueuePeerTask(peerRole, () => this.performOfferToPeer(peerRole));
   }
 
-  private reconcilePeersWithSnapshot(snapshot: AuthoritativeRoomSnapshot | null): void {
+  public async startWebRtcNegotiation(): Promise<void> {
+    const snap = this.state.snapshot;
+    const myRole = this.state.role;
+    if (!snap || !myRole || snap.mode !== 'duo') return;
+
+    const connectedOthers = snap.participants.filter(
+      (p) => p.connected && p.role !== myRole
+    );
+    for (const other of connectedOthers) {
+      if (this.isOffererFor(other.role)) {
+        this.negotiateWithPeer(other.role);
+      } else {
+        this.closePeer(other.role, true, true);
+        this.sendWebRtcSignal(other.role, { kind: 'renegotiate' });
+      }
+    }
+  }
+
+  private reconcilePeersWithSnapshot(
+    snapshot: AuthoritativeRoomSnapshot | null,
+    requestFromOfferers = false
+  ): void {
     const myRole = this.state.role;
     if (!snapshot || !myRole || snapshot.mode !== 'duo') {
       this.cleanupWebRtc();
-      this.recomputePeerDerivedState({}, {});
+      this.recomputePeerDerivedState({}, {}, {});
       return;
     }
 
@@ -1019,6 +1244,7 @@ class MomentosRealtimeClient {
       ...this.peers.keys(),
       ...(Object.keys(this.state.remoteStreams) as ParticipantRole[]),
       ...(Object.keys(this.state.remoteAudioStreams) as ParticipantRole[]),
+      ...(Object.keys(this.state.remotePreviews) as ParticipantRole[]),
       ...this.knownParticipantIds.keys(),
     ]);
 
@@ -1027,7 +1253,7 @@ class MomentosRealtimeClient {
       const currentParticipant = connectedOthers.find((p) => p.role === role);
       const prevId = this.knownParticipantIds.get(role);
       if (!connectedRoleSet.has(role) || (prevId && currentParticipant && prevId !== currentParticipant.participantId)) {
-        this.closePeer(role, false);
+        this.closePeer(role, false, false);
         this.knownParticipantIds.delete(role);
         prunedAny = true;
       }
@@ -1038,20 +1264,30 @@ class MomentosRealtimeClient {
     }
 
     if (prunedAny) {
-      this.recomputePeerDerivedState(this.state.remoteStreams, this.state.remoteAudioStreams);
+      this.recomputePeerDerivedState(
+        this.state.remoteStreams,
+        this.state.remoteAudioStreams,
+        this.state.remotePreviews
+      );
     }
 
-    // 2. Initiate WebRTC offers to any connected peer for which we are the deterministic offerer
+    // 2. Initiate WebRTC offers (or request fresh offers on join/rejoin)
     for (const other of connectedOthers) {
-      if (!this.isOffererFor(other.role)) continue;
-      const existingPc = this.peers.get(other.role);
-      if (
-        !existingPc ||
-        existingPc.connectionState === 'failed' ||
-        existingPc.connectionState === 'closed' ||
-        existingPc.connectionState === 'disconnected'
-      ) {
-        void this.negotiateWithPeer(other.role);
+      if (this.isOffererFor(other.role)) {
+        const existingPc = this.peers.get(other.role);
+        if (
+          !existingPc ||
+          existingPc.connectionState === 'failed' ||
+          existingPc.connectionState === 'closed' ||
+          existingPc.connectionState === 'disconnected'
+        ) {
+          this.negotiateWithPeer(other.role);
+        }
+      } else if (requestFromOfferers) {
+        const existingPc = this.peers.get(other.role);
+        if (!existingPc || existingPc.connectionState !== 'connected') {
+          this.sendWebRtcSignal(other.role, { kind: 'renegotiate' });
+        }
       }
     }
   }
@@ -1074,66 +1310,99 @@ class MomentosRealtimeClient {
     }
   }
 
-  private async handleIncomingWebRtcSignal(
+  private handleIncomingWebRtcSignal(
     fromRole: ParticipantRole,
     signal: WebRtcSignalPayload,
     toRole?: ParticipantRole
-  ): Promise<void> {
+  ): void {
     if (fromRole === this.state.role || !this.state.role) return;
     if (toRole && toRole !== this.state.role) return;
     if (typeof RTCPeerConnection === 'undefined') return;
 
-    const senderIsOfferer = PARTICIPANT_ROLES.indexOf(fromRole) < PARTICIPANT_ROLES.indexOf(this.state.role);
-    if ((signal.kind === 'offer' && !senderIsOfferer) || (signal.kind === 'answer' && senderIsOfferer)) {
-      return;
-    }
+    this.enqueuePeerTask(fromRole, async () => {
+      const myRole = this.state.role;
+      if (!myRole || fromRole === myRole) return;
 
-    if (signal.kind === 'offer' && this.peers.has(fromRole)) {
-      this.closePeer(fromRole, false);
-    }
+      if (signal.kind === 'renegotiate') {
+        if (this.isOffererFor(fromRole)) {
+          await this.performOfferToPeer(fromRole);
+        }
+        return;
+      }
 
-    const pc = this.ensurePeerConnection(fromRole);
-    try {
-      if (signal.kind === 'offer' && signal.sdp) {
-        this.recomputePeerDerivedState();
-        await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: signal.sdp }));
-        for (const transceiver of pc.getTransceivers()) {
-          transceiver.direction = 'sendrecv';
-        }
-        await this.attachCameraTrack(pc);
-        await this.attachMicrophoneToPeer(pc);
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        if (this.peers.get(fromRole) !== pc) return;
-        this.sendWebRtcSignal(fromRole, {
-          kind: 'answer',
-          sdp: answer.sdp,
-        });
-      } else if (signal.kind === 'answer' && signal.sdp) {
-        await pc.setRemoteDescription(
-          new RTCSessionDescription({ type: 'answer', sdp: signal.sdp })
-        );
-      } else if (signal.kind === 'ice' && signal.candidate) {
-        const candidate = signal.candidate as RTCIceCandidateInit;
-        if (!pc.remoteDescription) {
-          const queue = this.pendingIceByPeer.get(fromRole) ?? [];
-          queue.push(candidate);
-          this.pendingIceByPeer.set(fromRole, queue);
-          return;
-        }
-        await pc.addIceCandidate(candidate);
+      const senderIsOfferer = PARTICIPANT_ROLES.indexOf(fromRole) < PARTICIPANT_ROLES.indexOf(myRole);
+      if ((signal.kind === 'offer' && !senderIsOfferer) || (signal.kind === 'answer' && senderIsOfferer)) {
+        return;
       }
-      const pendingQueue = this.pendingIceByPeer.get(fromRole);
-      if (pc.remoteDescription && pendingQueue && pendingQueue.length > 0) {
-        const pending = pendingQueue.splice(0);
-        for (const candidate of pending) await pc.addIceCandidate(candidate);
+
+      if (signal.kind === 'offer' && this.peers.has(fromRole)) {
+        this.closePeer(fromRole, false, true);
       }
-    } catch {
-      if (this.peers.get(fromRole) === pc) this.recomputePeerDerivedState();
-    }
+
+      const pc = this.ensurePeerConnection(fromRole);
+      try {
+        if (signal.kind === 'offer' && signal.sdp) {
+          this.recomputePeerDerivedState();
+          await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: signal.sdp }));
+          const liveVideo = this.getLiveLocalVideoTrack();
+          if (liveVideo) this.peerHadInitialTrack.add(fromRole);
+          for (const transceiver of pc.getTransceivers()) {
+            transceiver.direction = 'sendrecv';
+          }
+          await this.attachCameraTrack(pc);
+          await this.attachMicrophoneToPeer(pc);
+
+          const pendingQueue = this.pendingIceByPeer.get(fromRole);
+          if (pendingQueue && pendingQueue.length > 0) {
+            const pending = pendingQueue.splice(0);
+            for (const candidate of pending) {
+              if (candidate.candidate) await pc.addIceCandidate(candidate).catch(() => {});
+            }
+          }
+
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          if (this.peers.get(fromRole) !== pc) return;
+          this.sendWebRtcSignal(fromRole, {
+            kind: 'answer',
+            sdp: answer.sdp,
+          });
+        } else if (signal.kind === 'answer' && signal.sdp) {
+          if (pc.signalingState !== 'have-local-offer') return;
+          await pc.setRemoteDescription(
+            new RTCSessionDescription({ type: 'answer', sdp: signal.sdp })
+          );
+          const pendingQueue = this.pendingIceByPeer.get(fromRole);
+          if (pendingQueue && pendingQueue.length > 0) {
+            const pending = pendingQueue.splice(0);
+            for (const candidate of pending) {
+              if (candidate.candidate) await pc.addIceCandidate(candidate).catch(() => {});
+            }
+          }
+        } else if (signal.kind === 'ice' && signal.candidate) {
+          const candidate = signal.candidate as RTCIceCandidateInit;
+          if (!candidate.candidate) return;
+          if (!pc.remoteDescription) {
+            const queue = this.pendingIceByPeer.get(fromRole) ?? [];
+            queue.push(candidate);
+            this.pendingIceByPeer.set(fromRole, queue);
+            return;
+          }
+          await pc.addIceCandidate(candidate).catch(() => {});
+        }
+      } catch {
+        if (this.peers.get(fromRole) === pc) this.recomputePeerDerivedState();
+      }
+    });
   }
 
   private cleanupWebRtc(): void {
+    for (const timer of this.disconnectTimers.values()) {
+      window.clearTimeout(timer);
+    }
+    this.disconnectTimers.clear();
+    this.peerHadInitialTrack.clear();
+    this.signalQueueByPeer.clear();
     for (const dc of this.dataChannels.values()) {
       try {
         dc.close();
@@ -1627,6 +1896,17 @@ class MomentosRealtimeClient {
         this.receivedRoles.add(msg.role);
         this.applyLocalSyncedFrame(msg.role, msg.frameIndex, msg.dataUrl);
         break;
+      case 'peer:preview': {
+        if (msg.fromRole !== this.state.role) {
+          this.patchState({
+            remotePreviews: {
+              ...this.state.remotePreviews,
+              [msg.fromRole]: msg.dataUrl,
+            },
+          });
+        }
+        break;
+      }
       case 'room:notice': {
         this.pushNotice({
           kind: msg.kind,
@@ -1676,10 +1956,12 @@ class MomentosRealtimeClient {
           lastError: null,
           remoteStreams: {},
           remoteAudioStreams: {},
+          remotePreviews: {},
+          peerStates: {},
           remoteStream: null,
           remoteAudioStream: null,
         });
-        this.reconcilePeersWithSnapshot(merged);
+        this.reconcilePeersWithSnapshot(merged, true);
         break;
       }
       case 'room:snapshot': {
@@ -1890,7 +2172,17 @@ class MomentosRealtimeClient {
         snapshot,
         lastError: null,
       });
-      this.reconcilePeersWithSnapshot(snapshot);
+      this.reconcilePeersWithSnapshot(snapshot, true);
+    } else if (data.type === 'bc:preview' && this.state.snapshot && data.code === this.state.snapshot.code) {
+      const fromRole = data.fromRole as ParticipantRole;
+      if (fromRole && fromRole !== this.state.role && typeof data.dataUrl === 'string') {
+        this.patchState({
+          remotePreviews: {
+            ...this.state.remotePreviews,
+            [fromRole]: data.dataUrl,
+          },
+        });
+      }
     } else if (data.type === 'bc:snapshot' && this.state.snapshot) {
       const incoming = data.snapshot as AuthoritativeRoomSnapshot;
       if (incoming.code === this.state.snapshot.code) {

@@ -55,7 +55,12 @@ const message = z.discriminatedUnion('type', [
       candidate: z.string().max(4096), sdpMid: z.string().max(64).nullish(), sdpMLineIndex: z.int().nullish(),
       usernameFragment: z.string().max(256).nullish(),
     }) }),
+    z.object({ kind: z.literal('renegotiate') }),
   ]) }),
+  z.object({
+    type: z.literal('peer:preview'),
+    dataUrl: z.string().max(150_000).regex(/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+=*$/),
+  }),
 ]);
 
 export function parseMessage(raw: string): ClientToServerMessage | null {

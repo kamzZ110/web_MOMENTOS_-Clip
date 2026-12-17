@@ -616,7 +616,7 @@ export interface AuthoritativeRoomSnapshot {
 }
 
 export interface WebRtcSignalPayload {
-  kind: 'offer' | 'answer' | 'ice';
+  kind: 'offer' | 'answer' | 'ice' | 'renegotiate';
   sdp?: string;
   candidate?: Record<string, unknown>;
 }
@@ -707,10 +707,15 @@ export type ClientToServerMessage =
       type: 'webrtc:signal';
       toRole?: ParticipantRole;
       signal: WebRtcSignalPayload;
+    }
+  | {
+      type: 'peer:preview';
+      dataUrl: string;
     };
 
 export type ServerToClientMessage =
   | { type: 'frame:media'; role: ParticipantRole; frameIndex: number; dataUrl: string }
+  | { type: 'peer:preview'; fromRole: ParticipantRole; dataUrl: string }
   | {
       type: 'room:notice';
       kind: 'join' | 'leave' | 'capacity';

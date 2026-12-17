@@ -88,16 +88,68 @@ const RemoteSlotVideo: React.FC<{
   stream: MediaStream | null;
   label: string;
   filterCss: string;
-}> = ({ videoRef, stream, label, filterCss }) => {
+  visible: boolean;
+  onActiveChange: (active: boolean) => void;
+}> = ({ videoRef, stream, label, filterCss, visible, onActiveChange }) => {
+  const callbackRef = useRef(onActiveChange);
+  callbackRef.current = onActiveChange;
+
   useEffect(() => {
     const el = videoRef.current;
-    if (!el) return;
-    el.srcObject = stream;
-    if (stream) {
-      void el.play().catch(() => {});
+    if (!el || !stream) {
+      if (el) el.srcObject = null;
+      callbackRef.current(false);
+      return;
     }
+
+    el.srcObject = stream;
+    const track = stream.getVideoTracks()[0] ?? null;
+
+    const checkLive = () => {
+      const hasDecodedFrame =
+        el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+        el.videoWidth > 0 &&
+        el.videoHeight > 0 &&
+        (!track || (track.readyState === 'live' && !track.muted));
+      callbackRef.current(hasDecodedFrame);
+    };
+
+    const tryPlay = () => {
+      void el.play().then(checkLive).catch(() => checkLive());
+    };
+
+    const handleUnmute = () => {
+      tryPlay();
+      checkLive();
+    };
+    const handleMuteOrEnd = () => {
+      checkLive();
+    };
+
+    el.addEventListener('loadedmetadata', tryPlay);
+    el.addEventListener('loadeddata', checkLive);
+    el.addEventListener('playing', checkLive);
+    el.addEventListener('resize', checkLive);
+    el.addEventListener('timeupdate', checkLive);
+    track?.addEventListener('unmute', handleUnmute);
+    track?.addEventListener('mute', handleMuteOrEnd);
+    track?.addEventListener('ended', handleMuteOrEnd);
+
+    tryPlay();
+    const poll = window.setInterval(checkLive, 600);
+
     return () => {
-      if (el.srcObject) el.srcObject = null;
+      window.clearInterval(poll);
+      el.removeEventListener('loadedmetadata', tryPlay);
+      el.removeEventListener('loadeddata', checkLive);
+      el.removeEventListener('playing', checkLive);
+      el.removeEventListener('resize', checkLive);
+      el.removeEventListener('timeupdate', checkLive);
+      track?.removeEventListener('unmute', handleUnmute);
+      track?.removeEventListener('mute', handleMuteOrEnd);
+      track?.removeEventListener('ended', handleMuteOrEnd);
+      if (el.srcObject === stream) el.srcObject = null;
+      callbackRef.current(false);
     };
   }, [stream, videoRef]);
 
@@ -110,7 +162,9 @@ const RemoteSlotVideo: React.FC<{
       muted
       style={{
         filter: filterCss,
-        transition: 'filter 0.2s ease',
+        opacity: visible ? 1 : 0,
+        pointerEvents: 'none',
+        transition: 'filter 0.2s ease, opacity 0.18s ease',
       }}
     />
   );
@@ -147,6 +201,8 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   const [soloAccessory, setSoloAccessory] = useState<CameraAccessoryId>('none');
   const [localDuoEffects, setLocalDuoEffects] = useState(DEFAULT_CLASSIC_CAMERA_EFFECTS);
   const [copiedType, setCopiedType] = useState<'none' | 'code' | 'link'>('none');
+  const [cameraRestartNonce, setCameraRestartNonce] = useState(0);
+  const [liveWebRtcByRole, setLiveWebRtcByRole] = useState<Partial<Record<ParticipantRole, boolean>>>({});
   const [customPoseInput, setCustomPoseInput] = useState<string>(
     takeCount > 4 || takeCount === 1 ? String(takeCount) : '6'
   );
@@ -332,6 +388,14 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
           return;
         }
         streamRef.current = stream;
+        const primaryVideoTrack = stream.getVideoTracks()[0];
+        if (primaryVideoTrack) {
+          primaryVideoTrack.onended = () => {
+            if (active && streamRef.current === stream) {
+              setCameraRestartNonce((n) => n + 1);
+            }
+          };
+        }
         if (isDuo) realtimeClient.attachLocalStream(stream);
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
@@ -358,7 +422,61 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
       streamRef.current = null;
       realtimeClient.attachLocalStream(null);
     };
-  }, [permissionState, useSimulation, selectedDeviceId, isDuo]);
+  }, [permissionState, useSimulation, selectedDeviceId, isDuo, cameraRestartNonce]);
+
+  // Ensure local <video> never loses srcObject across layout/slot transitions or rejoins
+  useEffect(() => {
+    const el = videoRef.current;
+    const stream = streamRef.current;
+    if (el && stream && !useSimulation) {
+      if (el.srcObject !== stream) {
+        el.srcObject = stream;
+      }
+      void el.play().catch(() => {});
+    }
+  }, [roomCapacity, activeRole, useSimulation]);
+
+  // Lightweight WebSocket JPEG preview fallback (240x180 @ ~1.7 FPS) ONLY while
+  // at least one connected peer doesn't yet have unmuted WebRTC P2P video (e.g. during handshake or strict CGNAT).
+  useEffect(() => {
+    if (!isDuo || !roomCode || connectedCount < 2 || useSimulation) return;
+    const scratch = document.createElement('canvas');
+    scratch.width = 240;
+    scratch.height = 180;
+    const sCtx = scratch.getContext('2d');
+    if (!sCtx) return;
+
+    const sendTick = () => {
+      if (!realtimeClient.needsPreviewFallback()) return;
+      const vid = videoRef.current;
+      if (!hasCameraFrame(vid)) return;
+      const vw = vid.videoWidth;
+      const vh = vid.videoHeight;
+      const scale = Math.max(240 / vw, 180 / vh);
+      const sw = 240 / scale;
+      const sh = 180 / scale;
+      const sx = (vw - sw) / 2;
+      const sy = (vh - sh) / 2;
+
+      sCtx.save();
+      if (mirror) {
+        sCtx.translate(240, 0);
+        sCtx.scale(-1, 1);
+      }
+      sCtx.drawImage(vid, sx, sy, sw, sh, 0, 0, 240, 180);
+      sCtx.restore();
+
+      const jpegUrl = scratch.toDataURL('image/jpeg', 0.44);
+      realtimeClient.sendPreviewFrame(jpegUrl);
+    };
+
+    const initialTimer = window.setTimeout(sendTick, 220);
+    const interval = window.setInterval(sendTick, 620);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+    };
+  }, [isDuo, roomCode, connectedCount, useSimulation, mirror]);
 
   useEffect(() => {
     if (!showCameraEffects) return;
@@ -709,13 +827,16 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
 
     const badgePositionStyle: React.CSSProperties =
       slotIdx % 2 === 1 ? { top: 10, right: 10 } : { top: 10, left: 10 };
+    const hasLiveWebRtc = Boolean(remoteStreamForSlot && liveWebRtcByRole[slotRole] && isRoleConnected);
+    const relayPreviewUrl = isRoleConnected ? realtimeState?.remotePreviews?.[slotRole] : undefined;
+    const showingLiveVisual = hasLiveWebRtc || Boolean(relayPreviewUrl);
 
     return (
       <div
         key={slotRole}
-        className={`classic-camera-cell ${!remoteStreamForSlot ? 'surface-light' : ''}`}
+        className={`classic-camera-cell ${!showingLiveVisual ? 'surface-light' : ''}`}
         style={{
-          background: remoteStreamForSlot ? '#09090B' : SLOT_PLACEHOLDER_BG[slotRole],
+          background: showingLiveVisual ? '#09090B' : SLOT_PLACEHOLDER_BG[slotRole],
         }}
       >
         <span
@@ -723,8 +844,10 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
             position: 'absolute',
             ...badgePositionStyle,
             zIndex: 8,
-            background: remoteStreamForSlot
+            background: hasLiveWebRtc
               ? 'rgba(21, 128, 61, 0.88)'
+              : relayPreviewUrl
+              ? 'rgba(13, 148, 136, 0.88)'
               : isRoleConnected
               ? 'rgba(37, 99, 235, 0.85)'
               : 'rgba(24, 24, 27, 0.72)',
@@ -736,31 +859,49 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
           }}
         >
           {roleLabel.toUpperCase()}
-          {remoteStreamForSlot
+          {hasLiveWebRtc
+            ? ' • LIVE'
+            : relayPreviewUrl
             ? ' • LIVE'
             : isRoleConnected
-            ? ' • TERHUBUNG'
+            ? ' • MENGHUBUNGKAN…'
             : syncedSlotPhoto
             ? ' • FOTO TERSIMPAN'
             : ''}
         </span>
 
-        {remoteStreamForSlot ? (
+        {remoteStreamForSlot && (
           <RemoteSlotVideo
             videoRef={getRemoteVideoRefForRole(slotRole)}
             stream={remoteStreamForSlot}
             label={roleLabel}
             filterCss={activeFilterCss}
+            visible={hasLiveWebRtc}
+            onActiveChange={(active) => {
+              setLiveWebRtcByRole((prev) =>
+                Boolean(prev[slotRole]) === active ? prev : { ...prev, [slotRole]: active }
+              );
+            }}
           />
-        ) : syncedSlotPhoto && isRoleConnected ? (
+        )}
+
+        {!hasLiveWebRtc && relayPreviewUrl ? (
+          <img
+            src={relayPreviewUrl}
+            alt={`Preview live ${roleLabel}`}
+            style={{ filter: activeFilterCss }}
+          />
+        ) : !hasLiveWebRtc && syncedSlotPhoto && isRoleConnected ? (
           <img
             src={syncedSlotPhoto}
             alt={`Foto ${roleLabel}`}
             style={{ filter: activeFilterCss }}
           />
-        ) : (
+        ) : !hasLiveWebRtc ? (
           <div
             style={{
+              position: 'relative',
+              zIndex: 2,
               textAlign: 'center',
               padding: isSquad ? 12 : 20,
               filter: activeFilterCss,
@@ -771,11 +912,11 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
             </div>
             <div style={{ fontSize: isSquad ? '0.76rem' : '0.82rem', fontWeight: 700, color: '#18181B' }}>
               {isRoleConnected
-                ? `Menghubungkan kamera ${roleLabel}…`
+                ? `Menghubungkan video ${roleLabel}…`
                 : `Menunggu ${roleLabel} masuk…`}
             </div>
           </div>
-        )}
+        ) : null}
       </div>
     );
   };
@@ -1526,17 +1667,15 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
               >
                 {copiedType === 'link' ? '✓ Link Disalin!' : '🔗 Salin Link Undangan'}
               </button>
-              {activeRole === 'host' && (
-                <button
-                  type="button"
-                  className="btn btn-lift"
-                  style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
-                  disabled={!readyToSnapRoom}
-                  onClick={() => void realtimeClient.startWebRtcNegotiation()}
-                >
-                  Sambungkan ulang video
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn btn-lift"
+                style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
+                disabled={!readyToSnapRoom}
+                onClick={() => void realtimeClient.startWebRtcNegotiation()}
+              >
+                🔄 Sambungkan ulang video
+              </button>
               {activeRole === 'host' && realtimeState?.turnAvailable && (
                 <button
                   type="button"
