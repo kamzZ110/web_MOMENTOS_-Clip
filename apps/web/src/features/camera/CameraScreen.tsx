@@ -61,10 +61,10 @@ interface CameraScreenProps {
 }
 
 const SLOT_PLACEHOLDER_BG: Record<ParticipantRole, string> = {
-  host: '#FCEEF3',
-  guest: '#EBF4FD',
-  guest2: '#ECF3ED',
-  guest3: '#FAF7F2',
+  host: '#F5F0E8',
+  guest: '#EFE9DF',
+  guest2: '#EAE4DA',
+  guest3: '#F7F3EC',
 };
 
 const SLOT_PLACEHOLDER_EMOJI: Record<ParticipantRole, string> = {
@@ -105,7 +105,11 @@ const RemoteSlotVideo: React.FC<{
     const track = stream.getVideoTracks()[0] ?? null;
 
     const checkLive = () => {
+      if (el.paused && el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        void el.play().catch(() => {});
+      }
       const hasDecodedFrame =
+        !el.paused &&
         el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
         el.videoWidth > 0 &&
         el.videoHeight > 0 &&
@@ -481,6 +485,38 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     };
   }, [isDuo, roomCode, connectedCount, useSimulation, mirror]);
 
+  // Self-healing watchdog for Squad/Duo: if a connected peer stays without live decoded video
+  // for > 4s (e.g. one-way SSRC or muted track after late camera start), request a clean renegotiation.
+  const liveWebRtcByRoleRef = useRef(liveWebRtcByRole);
+  liveWebRtcByRoleRef.current = liveWebRtcByRole;
+  const connectedOtherRolesKey = useMemo(
+    () =>
+      (liveSnapshot?.participants ?? [])
+        .filter((p) => p.connected && p.role !== activeRole)
+        .map((p) => p.role)
+        .sort()
+        .join(','),
+    [liveSnapshot?.participants, activeRole]
+  );
+
+  useEffect(() => {
+    if (!isDuo || !roomCode || !connectedOtherRolesKey) return;
+    const roles = connectedOtherRolesKey.split(',') as ParticipantRole[];
+    const checkStalled = () => {
+      for (const role of roles) {
+        if (!liveWebRtcByRoleRef.current[role]) {
+          realtimeClient.requestPeerVideoRefresh(role);
+        }
+      }
+    };
+    const firstCheck = window.setTimeout(checkStalled, 4000);
+    const repeatCheck = window.setInterval(checkStalled, 6000);
+    return () => {
+      window.clearTimeout(firstCheck);
+      window.clearInterval(repeatCheck);
+    };
+  }, [isDuo, roomCode, connectedOtherRolesKey]);
+
   useEffect(() => {
     if (!showCameraEffects) return;
     const ctx = effectsCanvasRef.current?.getContext('2d');
@@ -836,13 +872,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
             </div>
           )}
 
-          {roomCode && (
-            <DuoVoiceControls
-              key={roomCode}
-              remoteAudio={realtimeState?.remoteAudioStream ?? null}
-              remoteAudios={realtimeState?.remoteAudioStreams}
-            />
-          )}
+          {roomCode && <DuoVoiceControls key={roomCode} />}
         </div>
       );
     }

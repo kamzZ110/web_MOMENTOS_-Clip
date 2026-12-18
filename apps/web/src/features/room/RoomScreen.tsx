@@ -110,10 +110,9 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
         {/* Active Room Banner if user navigated back without leaving */}
         {liveSnapshot && (
           <div
-            className="clean-card surface-light"
+            className="clean-card card-tone-cream"
             style={{
-              background: '#EBF4FD',
-              borderColor: '#2563EB',
+              borderColor: '#C93B6B',
               marginBottom: 20,
               padding: '14px 20px',
               display: 'flex',
@@ -123,9 +122,9 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
               gap: 12,
             }}
           >
-            <div style={{ fontSize: '0.88rem', color: '#18181B' }}>
+            <div style={{ fontSize: '0.88rem' }}>
               <strong>
-                🟢 Kamu masih terhubung di Room {liveSnapshot.code} (
+                ● Kamu masih terhubung di Room {liveSnapshot.code} (
                 {liveSnapshot.maxParticipants === 4 ? 'Squad · 4 Orang' : 'Duo · 2 Orang'})
               </strong>
             </div>
@@ -222,19 +221,17 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
           </div>
         )}
 
-        {/* 3 Clean Booth Cards following Gambar 1 framework (Solo / Duo / Squad) */}
+        {/* 3 Editorial Booth Cards (Solo / Duo / Squad) */}
         <div className="grid-3" style={{ marginBottom: 22 }}>
           {/* 1. Solo Booth */}
           <div
-            className={`clean-card interactive ${
-              mode === 'solo' && !liveSnapshot ? 'card-tone-rose surface-light' : 'card-tone-neutral'
-            }`}
+            className="clean-card interactive card-tone-neutral"
             style={{
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
               gap: 18,
-              borderColor: mode === 'solo' && !liveSnapshot ? '#BC4374' : undefined,
+              borderColor: mode === 'solo' && !liveSnapshot ? '#C93B6B' : undefined,
             }}
           >
             <div>
@@ -250,15 +247,12 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
                   className="pill-tag"
                   style={{
                     fontSize: '0.72rem',
-                    background: '#FCEEF3',
-                    color: '#9E2B59',
-                    borderColor: '#E5B4C9',
                     fontWeight: 700,
                   }}
                 >
-                  👤 1 Peserta
+                  1 Peserta
                 </span>
-                <MiniCameraStripIcon accentColor="#C93B6B" size={34} />
+                <MiniCameraStripIcon accentColor="#18181B" size={34} />
               </div>
               <h2 className="heading-h2" style={{ marginBottom: 8 }}>
                 Solo Booth
@@ -279,19 +273,15 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
             </button>
           </div>
 
-          {/* 2. Duo Booth (2 Peserta) */}
+          {/* 2. Duo Booth (2 Peserta — Featured) */}
           <div
-            className={`clean-card interactive ${
-              mode === 'duo' && activeCapacity === 2
-                ? 'card-tone-sky surface-light'
-                : 'card-tone-sky surface-light'
-            }`}
+            className="clean-card interactive card-tone-cream"
             style={{
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
               gap: 18,
-              borderColor: mode === 'duo' && activeCapacity === 2 ? '#2563EB' : undefined,
+              borderColor: mode === 'duo' && activeCapacity === 2 ? '#C93B6B' : 'rgba(201, 59, 107, 0.42)',
             }}
           >
             <div>
@@ -308,15 +298,15 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
                   className="pill-tag"
                   style={{
                     fontSize: '0.72rem',
-                    background: '#BC4374',
+                    background: '#C93B6B',
                     color: '#FFFFFF',
-                    borderColor: '#BC4374',
+                    borderColor: '#C93B6B',
                     fontWeight: 700,
                   }}
                 >
                   ★ Populer · 2 Orang
                 </span>
-                <MiniCameraStripIcon accentColor="#7AB3EF" size={34} />
+                <MiniCameraStripIcon accentColor="#C93B6B" size={34} />
               </div>
               <h2 className="heading-h2" style={{ marginBottom: 8 }}>
                 Duo Booth
@@ -340,13 +330,13 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
 
           {/* 3. Squad Booth (3–4 Peserta) */}
           <div
-            className="clean-card interactive card-tone-sage surface-light"
+            className="clean-card interactive card-tone-neutral"
             style={{
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
               gap: 18,
-              borderColor: mode === 'duo' && activeCapacity === 4 ? '#32734C' : undefined,
+              borderColor: mode === 'duo' && activeCapacity === 4 ? '#C93B6B' : undefined,
             }}
           >
             <div>
@@ -363,15 +353,12 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
                   className="pill-tag"
                   style={{
                     fontSize: '0.72rem',
-                    background: '#FFFFFF',
-                    color: '#1F4D34',
-                    borderColor: '#9DC4AC',
                     fontWeight: 700,
                   }}
                 >
-                  👥 Grup · 3–4 Orang
+                  Grup · 3–4 Orang
                 </span>
-                <MiniCameraStripIcon accentColor="#558B6E" size={34} />
+                <MiniCameraStripIcon accentColor="#6B5344" size={34} />
               </div>
               <h2 className="heading-h2" style={{ marginBottom: 8 }}>
                 Squad Booth
@@ -385,7 +372,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
             <button
               type="button"
               className="btn btn-lift"
-              style={{ width: '100%', background: '#FFFFFF', color: '#18181B' }}
+              style={{ width: '100%' }}
               disabled={Boolean(pending)}
               onClick={() => handleStartHostRoom(4)}
             >
@@ -422,7 +409,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
                 height: 44,
                 borderRadius: 12,
                 border: '1.5px solid #18181B',
-                background: '#ECF3ED',
+                background: '#F5F0E8',
                 color: '#18181B',
                 display: 'inline-flex',
                 alignItems: 'center',

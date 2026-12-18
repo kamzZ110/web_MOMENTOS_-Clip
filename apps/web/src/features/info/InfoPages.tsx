@@ -40,25 +40,25 @@ export const HowItWorksPage: React.FC<InfoPageProps> = ({
                 num: '01',
                 title: 'Pilih Mode Solo atau Buat Room Duo',
                 desc: 'Untuk foto sendiri, kamu bisa langsung melompat ke layar kamera. Untuk foto berdua, Host membuat Room privat lalu membagikan kode undangan kepada 1 Guest.',
-                bg: '#FCEEF3',
+                bg: '#F5F0E8',
               },
               {
                 num: '02',
                 title: 'Atur Kamera dan Filter',
                 desc: 'Pilih jumlah pose (1 sampai 8 take) dan filter warna. Pada Mode Duo, Host memulai hitung mundur setelah kedua peserta terhubung.',
-                bg: '#EBF4FD',
+                bg: '#F5F0E8',
               },
               {
                 num: '03',
                 title: 'Bidik Lokal, Review & Kuota 3× Retake',
                 desc: 'Kamera menangkap frame asli langsung dari perangkat masing-masing (bukan screenshot video). Jika ada pose yang kurang pas, gunakan kuota hingga 3× retake.',
-                bg: '#FAF7F2',
+                bg: '#F5F0E8',
               },
               {
                 num: '04',
                 title: 'Hias di Kanvas Putih & Unduh PNG/JPG',
                 desc: 'Pilih layout Strip, Grid 2×2, atau Polaroid. Tempel stiker bersama dengan fitur Personal Undo, lalu unduh hasilnya langsung ke perangkatmu.',
-                bg: '#ECF3ED',
+                bg: '#F5F0E8',
               },
             ].map((step) => (
               <div key={step.num} className="clean-card interactive">
@@ -396,7 +396,7 @@ export const StudioFeaturesPage: React.FC<InfoPageProps> = ({
 
         <div className="grid-3">
           <div className="clean-card">
-            <div className="squircle-icon" style={{ background: '#FCEEF3' }}>
+            <div className="squircle-icon" style={{ background: '#F5F0E8' }}>
               🎨
             </div>
             <h3 className="heading-h2" style={{ marginBottom: 8 }}>
@@ -409,7 +409,7 @@ export const StudioFeaturesPage: React.FC<InfoPageProps> = ({
           </div>
 
           <div className="clean-card">
-            <div className="squircle-icon" style={{ background: '#EBF4FD' }}>
+            <div className="squircle-icon" style={{ background: '#F5F0E8' }}>
               🖼️
             </div>
             <h3 className="heading-h2" style={{ marginBottom: 8 }}>
@@ -422,7 +422,7 @@ export const StudioFeaturesPage: React.FC<InfoPageProps> = ({
           </div>
 
           <div className="clean-card">
-            <div className="squircle-icon" style={{ background: '#ECF3ED' }}>
+            <div className="squircle-icon" style={{ background: '#F5F0E8' }}>
               ⚡
             </div>
             <h3 className="heading-h2" style={{ marginBottom: 8 }}>
@@ -503,7 +503,7 @@ export const PrivacyInfoPage: React.FC<InfoPageProps> = ({
 
         <div className="grid-3">
           <div className="clean-card">
-            <div className="squircle-icon" style={{ background: '#ECF3ED' }}>
+            <div className="squircle-icon" style={{ background: '#F5F0E8' }}>
               🔒
             </div>
             <h2 className="heading-h2" style={{ marginBottom: 8 }}>
@@ -516,7 +516,7 @@ export const PrivacyInfoPage: React.FC<InfoPageProps> = ({
           </div>
 
           <div className="clean-card">
-            <div className="squircle-icon" style={{ background: '#FCEEF3' }}>
+            <div className="squircle-icon" style={{ background: '#F5F0E8' }}>
               🚫
             </div>
             <h2 className="heading-h2" style={{ marginBottom: 8 }}>
@@ -529,7 +529,7 @@ export const PrivacyInfoPage: React.FC<InfoPageProps> = ({
           </div>
 
           <div className="clean-card">
-            <div className="squircle-icon" style={{ background: '#EBF4FD' }}>
+            <div className="squircle-icon" style={{ background: '#F5F0E8' }}>
               ⏳
             </div>
             <h2 className="heading-h2" style={{ marginBottom: 8 }}>

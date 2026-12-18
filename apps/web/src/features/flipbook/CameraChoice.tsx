@@ -42,9 +42,9 @@ export function CameraChoice({ label, selected, onSelect, cssFilter, accessory, 
       const needsHeadroom = accessory === 'knit-beanie' ||
         accessory === 'floating-love' || accessory === 'star-sparkle' ||
         accessory === 'bunny-ears' || accessory === 'angel-halo' ||
-        accessory === 'bear-ears' || accessory === 'y2k-headphones' ||
+        accessory === 'bear-ears' ||
         accessory === 'daisy-crown' || accessory === 'devil-horns';
-      const y = photo.naturalHeight * (needsHeadroom ? 0.025 : 0.06);
+      const y = photo.naturalHeight * (needsHeadroom ? 0.025 : 0.064);
       const cropSize = photo.naturalWidth * 0.29;
       const point = (u: number, v: number) => ({
         x: (u * photo.naturalWidth - x) / cropSize * SIZE,
@@ -53,7 +53,37 @@ export function CameraChoice({ label, selected, onSelect, cssFilter, accessory, 
 
       ctx.clearRect(0, 0, SIZE, SIZE);
       ctx.filter = cssFilter ?? 'none';
-      ctx.drawImage(photo, x, y, cropSize, cropSize, 0, 0, SIZE, SIZE);
+      // Keep the crop strictly below the white top strip border (~6.3% of strip height)
+      // and extend the top headroom smoothly with the portrait's own mauve studio backdrop.
+      const photoTop = photo.naturalHeight * 0.063;
+      if (y < photoTop) {
+        const srcSkip = photoTop - y;
+        const destTop = (srcSkip / cropSize) * SIZE;
+        ctx.drawImage(
+          photo,
+          photo.naturalWidth * 0.52,
+          photo.naturalHeight * 0.066,
+          photo.naturalWidth * 0.11,
+          photo.naturalHeight * 0.04,
+          0,
+          0,
+          SIZE,
+          Math.ceil(destTop) + 2
+        );
+        ctx.drawImage(
+          photo,
+          x,
+          photoTop,
+          cropSize,
+          cropSize - srcSkip,
+          0,
+          destTop,
+          SIZE,
+          SIZE - destTop
+        );
+      } else {
+        ctx.drawImage(photo, x, y, cropSize, cropSize, 0, 0, SIZE, SIZE);
+      }
       ctx.filter = 'none';
       if (accessory) {
         drawCameraAccessory(ctx, accessory, {

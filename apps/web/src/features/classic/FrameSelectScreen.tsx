@@ -202,8 +202,8 @@ export const FrameSelectScreen: React.FC<FrameSelectScreenProps> = ({
                 background: isFilm
                   ? '#2C282F'
                   : idx % 2 === 0
-                  ? '#FCEEF3'
-                  : '#EBF4FD',
+                  ? '#F5F0E8'
+                  : '#EAE4DA',
                 border: isFilm
                   ? '1px solid rgba(224,159,90,0.45)'
                   : '1px solid rgba(24,24,27,0.22)',

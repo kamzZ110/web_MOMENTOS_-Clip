@@ -166,7 +166,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         <div className="grid-2" style={{ marginBottom: 28 }}>
           <div className="clean-card interactive">
-            <div className="squircle-icon" style={{ background: '#EBF4FD' }}>
+            <div className="squircle-icon" style={{ background: '#F5F0E8' }}>
               01
             </div>
             <h3 className="heading-h2" style={{ marginBottom: 8 }}>
@@ -179,7 +179,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           <div className="clean-card interactive">
-            <div className="squircle-icon" style={{ background: '#FCEEF3' }}>
+            <div className="squircle-icon" style={{ background: '#F5F0E8' }}>
               02
             </div>
             <h3 className="heading-h2" style={{ marginBottom: 8 }}>
@@ -192,7 +192,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           <div className="clean-card interactive">
-            <div className="squircle-icon" style={{ background: '#FAF7F2' }}>
+            <div className="squircle-icon" style={{ background: '#F5F0E8' }}>
               03
             </div>
             <h3 className="heading-h2" style={{ marginBottom: 8 }}>
@@ -205,7 +205,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           <div className="clean-card interactive">
-            <div className="squircle-icon" style={{ background: '#ECF3ED' }}>
+            <div className="squircle-icon" style={{ background: '#F5F0E8' }}>
               04
             </div>
             <h3 className="heading-h2" style={{ marginBottom: 8 }}>

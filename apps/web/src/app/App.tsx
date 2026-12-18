@@ -15,6 +15,7 @@ import {
 } from '@momentos/shared';
 import { GlassHeader } from '../components/GlassHeader';
 import { SiteFooter } from '../components/SiteFooter';
+import { DuoVoiceControls, RoomVoiceAudioHost } from '../components/DuoVoiceControls';
 import {
   SeasonalAmbient,
   detectDefaultSeason,
@@ -55,7 +56,7 @@ const INITIAL_FRAMES: CapturedFrame[] = [
     timestamp: '00:03',
     hostPose: '😊✌️',
     guestPose: '😄✨',
-    accentBg: '#FCEEF3',
+    accentBg: '#F5F0E8',
     retakeCount: 0,
   },
   {
@@ -64,7 +65,7 @@ const INITIAL_FRAMES: CapturedFrame[] = [
     timestamp: '00:07',
     hostPose: '😎🔥',
     guestPose: '🥳🫶',
-    accentBg: '#EBF4FD',
+    accentBg: '#EFE9DF',
     retakeCount: 0,
   },
   {
@@ -73,7 +74,7 @@ const INITIAL_FRAMES: CapturedFrame[] = [
     timestamp: '00:11',
     hostPose: '🤩📸',
     guestPose: '😆✌️',
-    accentBg: '#ECF3ED',
+    accentBg: '#EAE4DA',
     retakeCount: 0,
   },
   {
@@ -91,7 +92,7 @@ const INITIAL_FRAMES: CapturedFrame[] = [
     timestamp: '00:19',
     hostPose: '😜🤟',
     guestPose: '🤩🎉',
-    accentBg: '#FCEEF3',
+    accentBg: '#F5F0E8',
     retakeCount: 0,
   },
   {
@@ -100,7 +101,7 @@ const INITIAL_FRAMES: CapturedFrame[] = [
     timestamp: '00:23',
     hostPose: '🥳💫',
     guestPose: '😍🫶',
-    accentBg: '#EBF4FD',
+    accentBg: '#EFE9DF',
     retakeCount: 0,
   },
   {
@@ -109,7 +110,7 @@ const INITIAL_FRAMES: CapturedFrame[] = [
     timestamp: '00:27',
     hostPose: '😉✨',
     guestPose: '😁✌️',
-    accentBg: '#ECF3ED',
+    accentBg: '#EAE4DA',
     retakeCount: 0,
   },
   {
@@ -791,6 +792,19 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
           )}
         </main>
       </div>
+      {realtimeState.snapshot?.mode === 'duo' && (
+        <RoomVoiceAudioHost
+          remoteAudio={realtimeState.remoteAudioStream}
+          remoteAudios={realtimeState.remoteAudioStreams}
+        />
+      )}
+
+      {realtimeState.snapshot?.mode === 'duo' &&
+        activeScreen !== 'camera' &&
+        activeScreen !== 'flipbook' && (
+          <DuoVoiceControls variant="floating" />
+        )}
+
       <SiteFooter onSelectScreen={setActiveScreen} />
     </>
   );

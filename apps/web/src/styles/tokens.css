@@ -10,12 +10,12 @@
   --primitive-color-sky-hover: #5C9CE0;
   --primitive-color-sage: #7A9E7E;
 
-  /* Supporting Tints Derived from 6-Color Palette */
+  /* Supporting Tints Derived from Warm Editorial Palette */
   --primitive-color-ink-muted: #52525B;
   --primitive-color-border-subtle: rgba(24, 24, 27, 0.14);
-  --primitive-color-berry-soft: #FCEEF3;
-  --primitive-color-sky-soft: #EBF4FD;
-  --primitive-color-sage-soft: #ECF3ED;
+  --primitive-color-berry-soft: #F9F2F4;
+  --primitive-color-sky-soft: #F4F0E8;
+  --primitive-color-sage-soft: #EFECE4;
 
   /* Glassmorphism Surface Tokens */
   --primitive-glass-bg: rgba(255, 255, 255, 0.68);

@@ -272,6 +272,15 @@
   max-width: calc(100% - 24px);
 }
 
+.duo-voice-controls.duo-voice-floating {
+  position: fixed;
+  left: auto;
+  right: 20px;
+  bottom: 20px;
+  z-index: 60;
+  align-items: flex-end;
+}
+
 .duo-mic-button {
   display: grid;
   place-items: center;
@@ -284,7 +293,41 @@
   cursor: pointer;
 }
 
-.duo-mic-button[aria-pressed='true'] { background: #a52c56; }
+.duo-mic-button.duo-mic-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: 44px;
+  padding: 0 16px 0 14px;
+  border-radius: 999px;
+  border: 1.5px solid #18181B;
+  box-shadow: 0 8px 22px -6px rgba(24, 24, 27, 0.28);
+  font-family: var(--primitive-font-body);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.duo-mic-pill-label {
+  white-space: nowrap;
+}
+
+.room-voice-audio-host {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  z-index: 61;
+  pointer-events: none;
+}
+
+.room-voice-unblock-btn {
+  pointer-events: auto;
+  min-height: 42px;
+  padding: 8px 16px;
+  font-size: 0.82rem;
+}
+
+.duo-mic-button[aria-pressed='true'] { background: #a52c56; border-color: rgba(255, 255, 255, .88); }
 .duo-mic-button:disabled { cursor: wait; opacity: .75; }
 .duo-mic-button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 .duo-voice-controls .btn { min-height: 44px; }

@@ -261,12 +261,12 @@ strong, b {
 
 /* Highlighted Center Flipbook Pill in Navbar */
 .nav-link-clean.nav-link-flipbook-special {
-  background: linear-gradient(135deg, #FFF3E4 0%, #FCEEF3 55%, #F8E1EE 100%);
+  background: #FAF5EE;
   border: 1.5px solid #BC4374;
-  color: #962856;
+  color: #8F2550;
   font-weight: 600;
   padding: 8px 18px;
-  box-shadow: 0 3px 12px rgba(188, 67, 116, 0.16), 2px 2px 0px rgba(24, 24, 27, 0.85);
+  box-shadow: 0 3px 12px rgba(24, 24, 27, 0.08), 2px 2px 0px rgba(24, 24, 27, 0.85);
   transition:
     transform var(--primitive-motion-fast) ease,
     box-shadow var(--primitive-motion-fast) ease,
@@ -275,11 +275,11 @@ strong, b {
 }
 
 .nav-link-clean.nav-link-flipbook-special:hover {
-  background: linear-gradient(135deg, #FFE8CE 0%, #FADBE8 60%, #F4CCE2 100%);
+  background: #F4EBE0;
   border-color: #9E2B59;
   color: #7D1E45;
   transform: translateY(-1.5px);
-  box-shadow: 0 6px 16px rgba(188, 67, 116, 0.24), 3px 3px 0px #18181B;
+  box-shadow: 0 6px 16px rgba(188, 67, 116, 0.18), 3px 3px 0px #18181B;
 }
 
 .nav-link-clean.nav-link-flipbook-special.active {
@@ -539,7 +539,7 @@ html[data-theme="night"] .nav-link-clean.nav-link-flipbook-special.active {
   width: 30px;
   height: 30px;
   border-radius: 999px;
-  background: #FCEEF3;
+  background: #F5F0E8;
   border: 1px solid var(--primitive-color-ink);
   font-size: 0.78rem;
   font-weight: 400;
@@ -988,6 +988,10 @@ html[data-theme="night"] [style*="#EBF4FD"],
 html[data-theme="night"] [style*="rgb(235, 244, 253)"],
 html[data-theme="night"] [style*="#ECF3ED"],
 html[data-theme="night"] [style*="rgb(236, 243, 237)"],
+html[data-theme="night"] [style*="#F5F0E8"],
+html[data-theme="night"] [style*="rgb(245, 240, 232)"],
+html[data-theme="night"] [style*="#F7F3EC"],
+html[data-theme="night"] [style*="rgb(247, 243, 236)"],
 html[data-theme="night"] [style*="#FAF7F2"],
 html[data-theme="night"] [style*="rgb(250, 247, 242)"],
 html[data-theme="night"] [style*="#FAF9F6"],
@@ -1012,6 +1016,10 @@ html[data-theme="night"] :is(
   [style*="rgb(235, 244, 253)"],
   [style*="#ECF3ED"],
   [style*="rgb(236, 243, 237)"],
+  [style*="#F5F0E8"],
+  [style*="rgb(245, 240, 232)"],
+  [style*="#F7F3EC"],
+  [style*="rgb(247, 243, 236)"],
   [style*="#FAF7F2"],
   [style*="rgb(250, 247, 242)"],
   [style*="#FAF9F6"],
@@ -1036,6 +1044,10 @@ html[data-theme="night"] :is(
   [style*="rgb(235, 244, 253)"],
   [style*="#ECF3ED"],
   [style*="rgb(236, 243, 237)"],
+  [style*="#F5F0E8"],
+  [style*="rgb(245, 240, 232)"],
+  [style*="#F7F3EC"],
+  [style*="rgb(247, 243, 236)"],
   [style*="#FAF7F2"],
   [style*="rgb(250, 247, 242)"],
   [style*="#FAF9F6"],
@@ -1046,46 +1058,46 @@ html[data-theme="night"] :is(
   color: #4A4A52;
 }
 
-/* Night-Mode Adaptive Card Tones for Unselected / Selected Option Cards */
+/* Editorial Warm-Neutral Card Tones (Day + Night Adaptive, Zero Pastel Rainbow) */
 .card-tone-neutral {
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.96);
 }
 .card-tone-rose {
-  background: #FCEEF3;
+  background: #FBF7F4;
   color: #18181B;
 }
 .card-tone-sky {
-  background: #EBF4FD;
+  background: #F6F2EA;
   color: #18181B;
 }
 .card-tone-cream {
-  background: #FAF7F2;
+  background: #F8F4ED;
   color: #18181B;
 }
 .card-tone-sage {
-  background: #ECF3ED;
+  background: #F3EFE7;
   color: #18181B;
 }
 
 html[data-theme="night"] .card-tone-neutral {
-  background: rgba(26, 31, 44, 0.92);
+  background: rgba(24, 28, 40, 0.92);
   color: #F4F2ED;
 }
 html[data-theme="night"] .card-tone-rose {
-  background: #FCEEF3;
-  color: #18181B;
+  background: rgba(38, 28, 40, 0.94);
+  color: #F4F2ED;
 }
 html[data-theme="night"] .card-tone-sky {
-  background: #EBF4FD;
-  color: #18181B;
+  background: rgba(28, 33, 47, 0.94);
+  color: #F4F2ED;
 }
 html[data-theme="night"] .card-tone-cream {
-  background: #FAF7F2;
-  color: #18181B;
+  background: rgba(31, 35, 48, 0.94);
+  color: #F4F2ED;
 }
 html[data-theme="night"] .card-tone-sage {
-  background: #ECF3ED;
-  color: #18181B;
+  background: rgba(27, 32, 44, 0.94);
+  color: #F4F2ED;
 }
 
 html[data-theme="night"] .camera-asset-img {

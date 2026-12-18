@@ -252,7 +252,7 @@ export const CAMERA_ACCESSORY_IDS = [
   'clear-glasses', 'oval-sunglasses', 'knit-beanie', 'hair-bow',
   'floating-love', 'star-sparkle',
   'bunny-ears', 'heart-glasses', 'pixel-shades', 'cheek-blush',
-  'daisy-crown', 'bear-ears', 'kawaii-bandaid', 'y2k-headphones',
+  'daisy-crown', 'bear-ears',
   'angel-halo', 'devil-horns',
 ] as const;
 export type CameraAccessoryId = (typeof CAMERA_ACCESSORY_IDS)[number];
@@ -275,8 +275,6 @@ export const CAMERA_ACCESSORY_LABELS: Record<CameraAccessoryId, string> = {
   'cheek-blush': 'Soft Blush & Freckles',
   'daisy-crown': 'Daisy Flower Crown',
   'bear-ears': 'Plush Bear Ears',
-  'kawaii-bandaid': 'Kawaii Band-Aid',
-  'y2k-headphones': 'Y2K Headphones',
   'angel-halo': 'Glowing Angel Halo',
   'devil-horns': 'Mini Devil Horns',
 };

@@ -404,9 +404,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         {/* Duo Disconnect Safe Pause Banner */}
         {mode === 'duo' && isPaused && (
           <div
-            className="clean-card surface-light"
+            className="clean-card card-tone-cream"
             style={{
-              background: '#FCEEF3',
+              borderColor: '#C93B6B',
               marginBottom: 20,
               padding: '14px 20px',
               display: 'flex',
@@ -437,9 +437,9 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
         {/* Duo Live Guest Retake Approval Banner */}
         {mode === 'duo' && realtimeState?.role === 'host' && livePrompt && livePrompt.status === 'pending' && (
           <div
-            className="clean-card surface-light"
+            className="clean-card card-tone-cream"
             style={{
-              background: '#EBF4FD',
+              borderColor: '#C93B6B',
               marginBottom: 20,
               padding: '14px 20px',
               display: 'flex',
@@ -780,8 +780,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
 
                           const slots = [
                             { url: fr.imageDataUrl, emoji: fr.hostPose, bg: fr.accentBg },
-                            { url: fr.guestImageDataUrl, emoji: fr.guestPose, bg: '#EBF4FD' },
-                            { url: fr.guest2ImageDataUrl, emoji: '🥳✨', bg: '#ECF3ED' },
+                            { url: fr.guestImageDataUrl, emoji: fr.guestPose, bg: '#EFE9DF' },
+                            { url: fr.guest2ImageDataUrl, emoji: '🥳✨', bg: '#EAE4DA' },
                             { url: fr.guest3ImageDataUrl, emoji: '😎🫶', bg: '#FAF7F2' },
                           ];
 
@@ -871,7 +871,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                                   alignItems: 'center',
                                   justifyContent: 'center',
                                   overflow: 'hidden',
-                                  background: '#EBF4FD',
+                                  background: '#EFE9DF',
                                   borderLeft: '2px solid rgba(255,255,255,0.85)',
                                 }}
                               >
@@ -1535,7 +1535,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                           border: active
                             ? '3px solid #BC4374'
                             : '1.5px solid #18181B',
-                          boxShadow: active ? '0 0 0 3px #FCEEF3' : 'none',
+                          boxShadow: active ? '0 0 0 3px rgba(201, 59, 107, 0.22)' : 'none',
                           cursor: 'pointer',
                           color: sw.hex === '#18181B' ? '#FFFFFF' : '#18181B',
                           fontWeight: 800,

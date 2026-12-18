@@ -156,21 +156,21 @@ export const InstantCameraRig: React.FC<InstantCameraRigProps> = ({
                           label: 'POSE 01',
                           hostPose: '😊✌️',
                           guestPose: '😄✨',
-                          bg: '#FCEEF3',
+                          bg: '#F5F0E8',
                         },
                         {
                           id: 2,
                           label: 'POSE 02',
                           hostPose: '😎🔥',
                           guestPose: '🥳🫶',
-                          bg: '#EBF4FD',
+                          bg: '#EFE9DF',
                         },
                         {
                           id: 3,
                           label: 'POSE 03',
                           hostPose: '🤩📸',
                           guestPose: '😆✌️',
-                          bg: '#ECF3ED',
+                          bg: '#EAE4DA',
                         },
                       ]
                     ).map((frame) => (

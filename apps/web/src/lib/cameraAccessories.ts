@@ -237,29 +237,15 @@ export function drawCameraAccessory(
     return;
   }
 
-  if (id === 'y2k-headphones') {
-    const bandAnchor = { x: face.forehead.x, y: face.forehead.y - faceWidth * 0.05 + pitchOffset * 0.5 };
-    drawAtAnchor25D(ctx, bandAnchor, tilt, baseScale * yawCos, baseScale, () => drawY2kHeadband(ctx));
-    const leftDepth = Math.max(0.5, 1 - yawSin * 0.28);
-    const rightDepth = Math.max(0.5, 1 + yawSin * 0.28);
-    const leftCup = { x: face.temples[0].x - yawSin * faceWidth * 0.06, y: face.temples[0].y + faceWidth * 0.05 };
-    const rightCup = { x: face.temples[1].x - yawSin * faceWidth * 0.06, y: face.temples[1].y + faceWidth * 0.05 };
-    drawAtAnchor25D(ctx, leftCup, tilt, baseScale * leftDepth, baseScale * (0.9 + leftDepth * 0.1), () => drawY2kEarcup(ctx, -1));
-    drawAtAnchor25D(ctx, rightCup, tilt, baseScale * rightDepth, baseScale * (0.9 + rightDepth * 0.1), () => drawY2kEarcup(ctx, 1));
-    return;
-  }
-
   const isGlasses = id === 'star-glasses' || id === 'clear-glasses' || id === 'oval-sunglasses'
     || id === 'heart-glasses' || id === 'pixel-shades';
   const anchor = isGlasses ? eyeCenter
     : id === 'clown-nose' ? face.nose
-    : id === 'kawaii-bandaid' ? face.noseBridge
     : id === 'hair-bow' ? face.upperTemples[1]
     : { x: face.forehead.x + yawSin * faceWidth * 0.06, y: face.forehead.y + pitchOffset };
 
   const scaleY = isGlasses ? eyeDistance / 54 : baseScale;
   const scaleX = isGlasses ? scaleY * Math.max(0.58, yawCos)
-    : id === 'kawaii-bandaid' ? baseScale * Math.max(0.55, yawCos)
     : id === 'daisy-crown' || id === 'santa-hat' || id === 'knit-beanie' ? baseScale * Math.max(0.65, yawCos)
     : scaleY;
 
@@ -277,7 +263,6 @@ export function drawCameraAccessory(
       case 'heart-glasses': drawHeartGlasses(ctx); break;
       case 'pixel-shades': drawPixelShades(ctx); break;
       case 'daisy-crown': drawDaisyCrown(ctx); break;
-      case 'kawaii-bandaid': drawKawaiiBandaid(ctx); break;
       case 'angel-halo': drawAngelHalo(ctx, animTime); break;
     }
   });
@@ -929,115 +914,7 @@ function drawBearEar(ctx: CanvasRenderingContext2D, side: -1 | 1) {
   });
 }
 
-/** 7. Kawaii Band-Aid across nose bridge */
-function drawKawaiiBandaid(ctx: CanvasRenderingContext2D) {
-  drawCachedSprite(ctx, 'kawaii-bandaid', 180, 80, 90, 40, (s) => {
-    s.scale(2, 2);
-    // Main pastel strip
-    s.beginPath();
-    s.roundRect(-34, -10, 68, 20, 10);
-    s.fillStyle = '#fbe1e8';
-    s.fill();
-    s.strokeStyle = '#d48aa1';
-    s.lineWidth = 1.8;
-    s.stroke();
-
-    // Inner absorbent pad
-    s.beginPath();
-    s.roundRect(-14, -8, 28, 16, 4);
-    s.fillStyle = '#fff7f9';
-    s.fill();
-    s.strokeStyle = '#ebb4c5';
-    s.lineWidth = 1;
-    s.stroke();
-
-    // Breathable perforation dots
-    s.fillStyle = '#d48aa1';
-    for (const x of [-25, -20, 20, 25]) {
-      for (const y of [-4, 0, 4]) {
-        s.beginPath();
-        s.arc(x, y, 1.05, 0, Math.PI * 2);
-        s.fill();
-      }
-    }
-
-    // Cute mini berry heart at center
-    s.fillStyle = '#C93B6B';
-    s.beginPath();
-    s.moveTo(0, 4.5);
-    s.bezierCurveTo(-7, -0.5, -3.5, -5.5, 0, -2);
-    s.bezierCurveTo(3.5, -5.5, 7, -0.5, 0, 4.5);
-    s.fill();
-  });
-}
-
-/** 8. Y2K Headphones (silver-berry curved band + 2.5D earcups) */
-function drawY2kHeadband(ctx: CanvasRenderingContext2D) {
-  drawCachedSprite(ctx, 'y2k-band', 320, 200, 160, 145, (s) => {
-    s.scale(2, 2);
-    // Outer metallic arch
-    const metal = s.createLinearGradient(-64, -56, 64, 10);
-    metal.addColorStop(0, '#a8b0be');
-    metal.addColorStop(0.35, '#f2f4f8');
-    metal.addColorStop(0.65, '#c2c9d6');
-    metal.addColorStop(1, '#848c9c');
-    s.strokeStyle = '#2e2b36';
-    s.lineWidth = 14;
-    s.beginPath();
-    s.moveTo(-62, 18);
-    s.bezierCurveTo(-66, -42, -34, -56, 0, -56);
-    s.bezierCurveTo(34, -56, 66, -42, 62, 18);
-    s.stroke();
-
-    s.strokeStyle = metal;
-    s.lineWidth = 10;
-    s.stroke();
-
-    // Crisp Berry inner cushion pad at crown
-    s.strokeStyle = '#C93B6B';
-    s.lineWidth = 5;
-    s.beginPath();
-    s.moveTo(-28, -48);
-    s.quadraticCurveTo(0, -56, 28, -48);
-    s.stroke();
-  });
-}
-
-function drawY2kEarcup(ctx: CanvasRenderingContext2D, side: -1 | 1) {
-  ctx.scale(side, 1);
-  drawCachedSprite(ctx, 'y2k-earcup', 96, 140, 48, 70, (s) => {
-    s.scale(2, 2);
-    // Soft inner foam cushion
-    s.beginPath();
-    s.roundRect(-12, -24, 14, 48, 7);
-    s.fillStyle = '#25232c';
-    s.fill();
-
-    // Glossy metallic Y2K shell
-    const shell = s.createLinearGradient(-4, -22, 14, 22);
-    shell.addColorStop(0, '#f5f7fb');
-    shell.addColorStop(0.5, '#bcc4d4');
-    shell.addColorStop(1, '#7a8396');
-    s.beginPath();
-    s.roundRect(-2, -22, 16, 44, 8);
-    s.fillStyle = shell;
-    s.fill();
-    s.strokeStyle = '#2e2b36';
-    s.lineWidth = 2;
-    s.stroke();
-
-    // Berry LED accent bar
-    s.beginPath();
-    s.roundRect(4, -12, 5, 24, 2.5);
-    s.fillStyle = '#C93B6B';
-    s.fill();
-    // Specular pill highlight
-    s.fillStyle = 'rgba(255,255,255,0.85)';
-    s.fillRect(1, -16, 2.2, 14);
-  });
-}
-
-/** 9. Glowing Angel Halo (floating golden-cream ellipse + lighter glow + sparkles) */
+/** 7. Glowing Angel Halo (floating golden-cream ellipse + lighter glow + sparkles) */
 function drawAngelHalo(ctx: CanvasRenderingContext2D, timeMs: number) {
   const floatY = timeMs > 0 ? Math.sin(timeMs / 420) * 4.5 : 0;
   ctx.save();

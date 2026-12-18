@@ -259,7 +259,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
                 style={{
                   padding: 14,
                   borderRadius: 14,
-                  background: '#EBF4FD',
+                  background: '#F7F3EC',
                   border: '1.5px solid #18181B',
                   fontWeight: 700,
                 }}
@@ -273,8 +273,8 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
                 style={{
                   padding: 14,
                   borderRadius: 14,
-                  background: '#ECF3ED',
-                  border: '1.5px solid #18181B',
+                  background: '#F7F3EC',
+                  border: '1.5px solid #2F6A4A',
                   fontWeight: 700,
                 }}
               >
@@ -287,8 +287,8 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
                 style={{
                   padding: 14,
                   borderRadius: 14,
-                  background: '#FCEEF3',
-                  border: '1.5px solid #18181B',
+                  background: '#F7F3EC',
+                  border: '1.5px solid #B91C4A',
                   fontWeight: 700,
                 }}
               >
@@ -340,7 +340,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
 
         <div className="grid-2">
           <div className="clean-card">
-            <div className="squircle-icon" style={{ background: '#ECF3ED' }}>
+            <div className="squircle-icon" style={{ background: '#F5F0E8' }}>
               🔐
             </div>
             <h3 className="heading-h2" style={{ marginBottom: 8 }}>

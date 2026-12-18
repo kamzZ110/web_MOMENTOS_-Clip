@@ -687,7 +687,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
 
             {/* 3-Step Quick Pose Guide */}
             <div className="grid-3" style={{ marginBottom: 24 }}>
-              <div className="clean-card card-tone-cream surface-light">
+              <div className="clean-card card-tone-neutral">
                 <span className="pill-tag" style={{ marginBottom: 10, fontSize: '0.7rem' }}>
                   01 · Persiapan
                 </span>
@@ -700,7 +700,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                 </p>
               </div>
 
-              <div className="clean-card card-tone-rose surface-light">
+              <div className="clean-card card-tone-cream">
                 <span className="pill-tag" style={{ marginBottom: 10, fontSize: '0.7rem' }}>
                   02 · {CAPTURE_SECONDS} Detik ({TOTAL_FRAMES} Frame)
                 </span>
@@ -713,7 +713,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                 </p>
               </div>
 
-              <div className="clean-card card-tone-sky surface-light">
+              <div className="clean-card card-tone-neutral">
                 <span className="pill-tag" style={{ marginBottom: 10, fontSize: '0.7rem' }}>
                   03 · Buka Buku Cepat
                 </span>
@@ -755,7 +755,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                         key={ov.id}
                         type="button"
                         aria-pressed={isSelected}
-                        className={`clean-card interactive ${isSelected ? 'card-tone-rose surface-light' : 'card-tone-neutral'
+                        className={`clean-card interactive ${isSelected ? 'card-tone-cream' : 'card-tone-neutral'
                           }`}
                         style={{
                           padding: '12px 14px',
@@ -1002,14 +1002,14 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
             <div className="grid-2" style={{ marginBottom: 22 }}>
               {/* Card 1: Solo Flipbook */}
               <div
-                className={`clean-card interactive ${mode === 'solo' ? 'card-tone-rose surface-light' : 'card-tone-neutral'
+                className={`clean-card interactive ${mode === 'solo' ? 'card-tone-cream' : 'card-tone-neutral'
                   }`}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
                   gap: 18,
-                  borderColor: mode === 'solo' ? '#BC4374' : undefined,
+                  borderColor: mode === 'solo' ? '#C93B6B' : undefined,
                 }}
               >
                 <div>
@@ -1050,14 +1050,14 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
 
               {/* Card 2: Duo Flipbook (Auto Host + Copy Code & Link) */}
               <div
-                className={`clean-card interactive ${mode === 'duo' ? 'card-tone-sky surface-light' : 'card-tone-neutral'
+                className={`clean-card interactive ${mode === 'duo' ? 'card-tone-cream' : 'card-tone-neutral'
                   }`}
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
                   gap: 16,
-                  borderColor: mode === 'duo' ? '#2563EB' : undefined,
+                  borderColor: mode === 'duo' ? '#C93B6B' : undefined,
                 }}
               >
                 <div>
@@ -1386,9 +1386,8 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
             {/* Duo Room Invite Bar if Mode Duo is active */}
             {roomCode && (
               <div
-                className="clean-card surface-light"
+                className="clean-card card-tone-cream"
                 style={{
-                  background: '#EBF4FD',
                   padding: '12px 16px',
                   marginBottom: 14,
                   display: 'flex',
@@ -1398,7 +1397,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                   gap: 10,
                 }}
               >
-                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#18181B' }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>
                   👥 Room Duo Flipbook: <strong>{roomCode}</strong>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -1621,7 +1620,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
 
                   {roomCode && (
                     <div className="flipbook-mic-position" data-guest={guestOnThisDevice}>
-                      <DuoVoiceControls key={roomCode} remoteAudio={realtimeState?.remoteAudioStream ?? null} />
+                      <DuoVoiceControls key={roomCode} />
                     </div>
                   )}
 
@@ -2388,6 +2387,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
           </div>
         )}
       </section>
+      {roomCode && step !== 4 && <DuoVoiceControls variant="floating" />}
     </div>
   );
 };
