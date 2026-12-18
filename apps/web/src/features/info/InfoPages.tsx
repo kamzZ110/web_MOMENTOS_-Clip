@@ -439,9 +439,9 @@ export const StudioFeaturesPage: React.FC<InfoPageProps> = ({
         <button
           type="button"
           className="btn btn-primary-pop"
-          onClick={() => onStartMode('solo', 'editor')}
+          onClick={() => onStartMode('solo', 'frame-select')}
         >
-          Coba Langsung Layar Editor
+          Mulai Buat &amp; Edit Foto
         </button>
         <button
           type="button"

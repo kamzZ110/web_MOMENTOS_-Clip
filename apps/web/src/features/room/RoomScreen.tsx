@@ -3,7 +3,6 @@ import React, { useEffect, useState } from 'react';
 import {
   type BoothMode,
   type RoomCapacity,
-  type RoomConnectionState,
   type ScreenId,
 } from '@momentos/shared';
 import { MiniCameraStripIcon } from '../../components/InstantCameraRig';
@@ -15,8 +14,6 @@ import {
 interface RoomScreenProps {
   mode: BoothMode;
   onChangeMode: (mode: BoothMode) => void;
-  roomState: RoomConnectionState;
-  onChangeRoomState: (state: RoomConnectionState) => void;
   realtimeState: RealtimeClientState;
   onNavigate: (screen: ScreenId) => void;
 }
@@ -334,7 +331,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
               type="button"
               className="btn btn-secondary-pop"
               style={{ width: '100%' }}
-              disabled={Boolean(pending) || realtimeState.transport === 'connecting'}
+              disabled={Boolean(pending)}
               onClick={() => handleStartHostRoom(2)}
             >
               Buat Room Duo (2 Orang) ↗
@@ -389,7 +386,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
               type="button"
               className="btn btn-lift"
               style={{ width: '100%', background: '#FFFFFF', color: '#18181B' }}
-              disabled={Boolean(pending) || realtimeState.transport === 'connecting'}
+              disabled={Boolean(pending)}
               onClick={() => handleStartHostRoom(4)}
             >
               Buat Room Squad (4 Orang) ↗
@@ -494,7 +491,7 @@ export const RoomScreen: React.FC<RoomScreenProps> = ({
               type="button"
               className="btn btn-primary-pop"
               style={{ minHeight: 42, padding: '8px 20px', fontSize: '0.86rem' }}
-              disabled={!guestInputCode.trim() || Boolean(pending) || realtimeState.transport === 'connecting'}
+              disabled={!guestInputCode.trim() || Boolean(pending)}
               onClick={handleJoinGuest}
             >
               Gabung →

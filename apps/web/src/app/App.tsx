@@ -9,7 +9,6 @@ import {
   type PhotoFilterId,
   type PlacedSticker,
   type RoomCapacity,
-  type RoomConnectionState,
   type ScreenId,
   type StickerItem,
   type TemplateLayoutId,
@@ -30,7 +29,6 @@ import {
 import { RoomScreen } from '../features/room/RoomScreen';
 import { FrameSelectScreen } from '../features/classic/FrameSelectScreen';
 import { CameraScreen } from '../features/camera/CameraScreen';
-import { ReviewScreen } from '../features/classic/ReviewScreen';
 import { EditorScreen } from '../features/editor/EditorScreen';
 import { ExportScreen } from '../features/export/ExportScreen';
 import type { HandFrameRetakeTarget } from '../features/handframe/HandFrameStudio';
@@ -172,7 +170,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
     if (screen === 'hand-frame') return ENABLE_HANDFRAME;
     if (screen === 'frame-select') return access.modeChosen;
     if (screen === 'camera') return access.cameraOpened;
-    if (screen === 'review' || screen === 'editor' || screen === 'export') return access.resultsReady;
+    if (screen === 'editor' || screen === 'export') return access.resultsReady;
     return true;
   };
   const setActiveScreen = (screen: ScreenId) => {
@@ -228,14 +226,13 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
   const [mode, setMode] = useState<BoothMode>('solo');
   const [isNight, setIsNight] = useState<boolean>(false);
   const [season] = useState(() => detectDefaultSeason());
-  const [roomState, setRoomState] = useState<RoomConnectionState>('connected');
   const [takeCount, setTakeCount] = useState<number>(4);
   const [selectedFilter, setSelectedFilter] = useState<PhotoFilterId>('normal');
   const [frames, setFrames] = useState<CapturedFrame[]>(INITIAL_FRAMES);
-  const [retakesRemaining, setRetakesRemaining] = useState<number>(3);
   const [layout, setLayout] = useState<TemplateLayoutId>('strip-1x4');
   const [stripTint, setStripTint] = useState<string>('#FFFFFF');
   const [caption, setCaption] = useState<string>('');
+  const [showDateStamp, setShowDateStamp] = useState<boolean>(true);
   const [stickers, setStickers] = useState<StickerItem[]>(
     DEFAULT_STICKER_LIBRARY.map((s) => ({ ...s, active: false }))
   );
@@ -325,11 +322,9 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
       if (next.snapshot) {
         const newRoom = currentRoom.current !== next.snapshot.code;
         currentRoom.current = next.snapshot.code;
-        setRoomState(next.snapshot.connectionState);
         setTakeCount(next.snapshot.takeCount);
         setSelectedFilter(next.snapshot.selectedFilter);
         setLayout(next.snapshot.layout);
-        setRetakesRemaining(next.snapshot.retakesRemaining);
 
         if (newRoom || next.snapshot.syncedFrames.length > 0) {
           setFrames((prev) =>
@@ -360,7 +355,6 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
         }
       } else if (currentRoom.current !== null) {
         currentRoom.current = null;
-        setRoomState('connected');
         showScreen('room');
         if (window.location.pathname !== '/booth/' || window.location.search) {
           window.history.replaceState({ screen: 'room' }, '', '/booth/');
@@ -377,15 +371,18 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
     setMode(nextMode);
     setFrames(INITIAL_FRAMES);
     setCameraPose(0);
-    setRetakesRemaining(3);
     setPlacedStickers([]);
     setStickers(DEFAULT_STICKER_LIBRARY.map(s => ({ ...s, active: false })));
     setCaption('');
+    setShowDateStamp(true);
     setHandFrameSession(null);
     setHandFrameRetake(null);
   };
   const handleStartMode = (nextMode: BoothMode, targetScreen: ScreenId) => {
     startFresh(nextMode);
+    if (targetScreen === 'camera') {
+      studioAccess.current.cameraOpened = true;
+    }
     setActiveScreen(targetScreen);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -659,8 +656,6 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
             <RoomScreen
               mode={mode}
               onChangeMode={startFresh}
-              roomState={roomState}
-              onChangeRoomState={setRoomState}
               realtimeState={realtimeState}
               onNavigate={setActiveScreen}
             />
@@ -704,17 +699,6 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
             />
           )}
 
-          {activeScreen === 'review' && (
-            <ReviewScreen
-              mode={mode}
-              roomCapacity={roomCapacity}
-              takeCount={takeCount}
-              frames={frames}
-              onRetakeFrame={handleRetakeFrame}
-              onNavigate={setActiveScreen}
-            />
-          )}
-
           {activeScreen === 'editor' && (
             <EditorScreen
               lastPrintedPhotos={lastPrintedPhotos}
@@ -722,7 +706,6 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
               roomCapacity={roomCapacity}
               takeCount={takeCount}
               frames={frames}
-              retakesRemaining={retakesRemaining}
               onRetakeFrame={handleRetakeFrame}
               layout={layout}
               onChangeLayout={handleChangeLayout}
@@ -732,6 +715,8 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
               onChangeStripTint={handleChangeStripTint}
               caption={caption}
               onChangeCaption={handleChangeCaption}
+              showDateStamp={showDateStamp}
+              onChangeShowDateStamp={setShowDateStamp}
               stickers={stickers}
               placedStickers={placedStickers}
               onAddPlacedSticker={handleAddPlacedSticker}
@@ -797,6 +782,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
               selectedFilter={selectedFilter}
               stripTint={stripTint}
               caption={caption}
+              showDateStamp={showDateStamp}
               stickers={stickers}
               placedStickers={placedStickers}
               handFrameSession={handFrameSession}

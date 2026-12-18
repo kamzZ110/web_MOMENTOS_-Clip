@@ -8,7 +8,6 @@ import {
   updateClassicCameraEffects,
   type BoothMode,
   type CameraAccessoryId,
-  type CameraPermissionState,
   type CapturedFrame,
   type ClassicCameraEffectChange,
   type ParticipantRole,
@@ -186,8 +185,6 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   realtimeState,
   onNavigate,
 }) => {
-  const [permissionState, setPermissionState] =
-    useState<CameraPermissionState>('granted');
   const [useSimulation, setUseSimulation] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
@@ -282,7 +279,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   const remoteAccC = remoteRoleC ? activeDuoEffects.accessories[remoteRoleC] ?? 'none' : 'none';
 
   const busy = countdown !== null || isAutoBursting;
-  const canTrack = permissionState === 'granted' && !useSimulation;
+  const canTrack = !useSimulation;
 
   const localTracking = useFaceAccessoryTracking(videoRef, canTrack && localAccessory !== 'none');
   const remoteTrackA = useFaceAccessoryTracking(
@@ -372,7 +369,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     let active = true;
 
     const initCamera = async () => {
-      if (permissionState === 'denied' || useSimulation) {
+      if (useSimulation) {
         stopCameraStream(streamRef.current);
         streamRef.current = null;
         realtimeClient.attachLocalStream(null);
@@ -402,7 +399,13 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
           void videoRef.current.play().catch(() => {});
         }
         const list = await listVideoInputDevices();
-        if (active) setDevices(list);
+        if (active) {
+          setDevices(list);
+          const activeDeviceId = primaryVideoTrack?.getSettings?.().deviceId;
+          if (!selectedDeviceId && activeDeviceId && list.some((d) => d.deviceId === activeDeviceId)) {
+            setSelectedDeviceId(activeDeviceId);
+          }
+        }
       } catch (err) {
         if (!active) return;
         const msg =
@@ -422,7 +425,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
       streamRef.current = null;
       realtimeClient.attachLocalStream(null);
     };
-  }, [permissionState, useSimulation, selectedDeviceId, isDuo, cameraRestartNonce]);
+  }, [useSimulation, selectedDeviceId, isDuo, cameraRestartNonce]);
 
   // Ensure local <video> never loses srcObject across layout/slot transitions or rejoins
   useEffect(() => {
@@ -623,6 +626,25 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     return true;
   };
 
+  const performSnapRef = useRef(performSnapAtIndex);
+  performSnapRef.current = performSnapAtIndex;
+  const pendingHostRetakePoseRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (
+      isDuo &&
+      activeRole === 'host' &&
+      approved &&
+      prompt?.requestedBy === 'host' &&
+      pendingHostRetakePoseRef.current === currentShot + 1 &&
+      !liveSnapshot?.countdown &&
+      !busy
+    ) {
+      pendingHostRetakePoseRef.current = null;
+      realtimeClient.requestCountdown(currentShot + 1);
+    }
+  }, [isDuo, activeRole, approved, prompt?.requestedBy, prompt?.requestId, currentShot, liveSnapshot?.countdown, busy]);
+
   useEffect(() => {
     const sched = realtimeState?.lastScheduledCountdown;
     if (
@@ -652,7 +674,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     const t1 = window.setTimeout(() => setCountdown(1), stepMs * 2);
     const t0 = window.setTimeout(() => {
       setCountdown(null);
-      performSnapAtIndex(targetIdx);
+      performSnapRef.current(targetIdx);
     }, totalWaitMs);
 
     return () => {
@@ -1069,32 +1091,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
         )}
 
         {/* Main Focused Studio Stage */}
-        {permissionState === 'denied' ? (
-          <div
-            className="clean-card surface-light"
-            style={{
-              background: '#FCEEF3',
-              textAlign: 'center',
-              maxWidth: 560,
-              margin: '24px auto',
-            }}
-          >
-            <h2 className="heading-h2" style={{ marginBottom: 8 }}>
-              Izin Kamera Diperlukan
-            </h2>
-            <p className="text-muted" style={{ marginBottom: 18 }}>
-              Klik ikon kamera di address bar browser lalu izinkan akses kamera.
-            </p>
-            <button
-              type="button"
-              className="btn btn-primary-pop"
-              onClick={() => setPermissionState('granted')}
-            >
-              Coba Minta Izin Lagi
-            </button>
-          </div>
-        ) : (
-          <div className="flipbook-camera-layout classic-camera-layout">
+        <div className="flipbook-camera-layout classic-camera-layout">
             <div className="flipbook-camera-stage">
               {/* Centered Rounded Viewfinder (Smoothly switches Solo 1x1, Duo 1x2, Squad 2x2) */}
               <div
@@ -1419,9 +1416,9 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                             style={{ width: '50%', height: '100%', objectFit: 'cover' }}
                           />
                         </div>
-                      ) : fr.imageDataUrl ? (
+                      ) : slotPhotos[0] ? (
                         <img
-                          src={fr.imageDataUrl}
+                          src={slotPhotos[0]}
                           alt={fr.label}
                           style={{
                             width: '100%',
@@ -1506,7 +1503,10 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
                     type="button"
                     className="btn btn-lift"
                     disabled={busy || retakesLeft === 0 || prompt?.status === 'pending'}
-                    onClick={() => realtimeClient.requestRetake(currentShot + 1)}
+                    onClick={() => {
+                      if (activeRole === 'host') pendingHostRetakePoseRef.current = currentShot + 1;
+                      realtimeClient.requestRetake(currentShot + 1);
+                    }}
                   >
                     {activeRole !== 'host' ? 'Minta ulang ke Host' : 'Ulang Foto'}
                   </button>
@@ -1606,8 +1606,6 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
               </div>
             </fieldset>
           </div>
-        )}
-
         {/* Inline Duo & Squad Invite Bar (Share Code + Share Link + Live Switch right under camera!) */}
         {mode === 'duo' && (
           <div

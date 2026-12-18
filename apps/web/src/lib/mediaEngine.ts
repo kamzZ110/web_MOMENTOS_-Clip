@@ -29,6 +29,15 @@ export function classicFrameSize(mode: BoothMode, roomCapacity: RoomCapacity = 2
   };
 }
 
+export function formatStripDateStamp(mode: BoothMode): string {
+  const formatted = new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date());
+  return `${formatted} · ${mode.toUpperCase()}`;
+}
+
 interface ClassicPhotoEffects {
   accessory?: {
     id: CameraAccessoryId;
@@ -227,6 +236,7 @@ export async function renderClassicCompositeDataUrl(params: {
   stripTint: string;
   selectedFilter: PhotoFilterId;
   caption: string;
+  dateStampText?: string;
   stickers: StickerItem[];
   placedStickers?: PlacedSticker[];
   format: ExportFormat;
@@ -239,6 +249,7 @@ export async function renderClassicCompositeDataUrl(params: {
     stripTint,
     selectedFilter,
     caption,
+    dateStampText,
     stickers,
     placedStickers = [],
     format,
@@ -555,17 +566,29 @@ export async function renderClassicCompositeDataUrl(params: {
 
     ctx.fillStyle = '#2A1F1D';
     ctx.font = '700 26px Georgia, serif';
-    ctx.fillText(caption || 'MOMENTOS ADMIT ONE', canvas.width / 2, canvas.height - 60);
+    ctx.fillText(caption || 'MOMENTOS ADMIT ONE', canvas.width / 2, dateStampText ? canvas.height - 68 : canvas.height - 60);
+
+    if (dateStampText) {
+      ctx.fillStyle = '#7A6554';
+      ctx.font = '600 15px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(dateStampText, canvas.width / 2, canvas.height - 47);
+    }
 
     ctx.fillStyle = '#18181B';
+    const barcodeY = dateStampText ? canvas.height - 34 : canvas.height - 42;
     for (let bx = 140; bx < canvas.width - 140; bx += 11) {
       const barW = (bx % 3) + 2;
-      ctx.fillRect(bx, canvas.height - 42, barW, 18);
+      ctx.fillRect(bx, barcodeY, barW, 16);
     }
   } else {
     ctx.fillStyle = isFilm ? '#E09F5A' : isDarkPaper ? '#FAF3EA' : '#18181B';
     ctx.font = isFilm ? '700 22px monospace' : '700 24px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(caption || 'MOMENTOS • 2026', canvas.width / 2, footerY);
+    ctx.fillText(caption || 'MOMENTOS • 2026', canvas.width / 2, dateStampText ? footerY - 8 : footerY);
+    if (dateStampText) {
+      ctx.fillStyle = isDarkPaper ? '#D4D4D8' : '#52525B';
+      ctx.font = '600 15px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(dateStampText, canvas.width / 2, footerY + 18);
+    }
   }
 
   drawCanvasStickers(ctx, canvas.width, canvas.height, placedStickers, activeStickers, sidePad);
@@ -655,6 +678,7 @@ export async function renderHandFrameCompositeDataUrl(params: {
   stripTint: string;
   selectedFilter: PhotoFilterId;
   caption: string;
+  dateStampText?: string;
   stickers: StickerItem[];
   placedStickers?: PlacedSticker[];
   format: ExportFormat;
@@ -666,6 +690,7 @@ export async function renderHandFrameCompositeDataUrl(params: {
     stripTint,
     selectedFilter,
     caption,
+    dateStampText,
     stickers,
     placedStickers = [],
     format,
@@ -679,6 +704,7 @@ export async function renderHandFrameCompositeDataUrl(params: {
       stripTint,
       selectedFilter,
       caption,
+      dateStampText,
       stickers,
       placedStickers,
       format,
@@ -1687,22 +1713,28 @@ export async function recordCanvasVideoBlob(
     if (e.data && e.data.size > 0) chunks.push(e.data);
   };
 
-  const stopPromise = new Promise<Blob>((resolve) => {
+  const stopPromise = new Promise<Blob>((resolve, reject) => {
     recorder.onstop = () => {
       resolve(new Blob(chunks, { type: supportedMime }));
+    };
+    recorder.onerror = () => {
+      reject(new Error('Gagal merekam video flipbook.'));
     };
   });
 
   recorder.start();
   const frameInterval = Math.round(1000 / fps);
-  for (const url of frameDataUrls) {
-    const img = await loadImage(url);
-    ctx.clearRect(0, 0, width, height);
-    ctx.drawImage(img, 0, 0, width, height);
-    await new Promise((r) => window.setTimeout(r, frameInterval));
+  try {
+    for (const url of frameDataUrls) {
+      const img = await loadImage(url);
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      await new Promise((r) => window.setTimeout(r, frameInterval));
+    }
+  } finally {
+    if (recorder.state !== 'inactive') recorder.stop();
+    stream.getTracks().forEach((t) => t.stop());
   }
-  recorder.stop();
-  stream.getTracks().forEach((t) => t.stop());
 
   const blob = await stopPromise;
   return { blob, ext };

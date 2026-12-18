@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { RoomStore } from '../src/roomStore.ts';
+import { IDLE_ROOM_TTL_MS, RoomStore } from '../src/roomStore.ts';
 import { handleRoomMessage } from '../src/roomHandler.ts';
 import { parseMessage } from '../src/validation.ts';
 
@@ -230,4 +230,72 @@ test('roomHandler emits floating notice events on join/leave/capacity and routes
   handleRoomMessage(hub, g2Conn, { type: 'peer:preview', dataUrl: previewJpeg });
   assert.equal(inbox.get(hostConn).filter((m) => m.type === 'peer:preview' && m.fromRole === 'guest2').length, 1);
   assert.equal(inbox.get(g1Conn).filter((m) => m.type === 'peer:preview' && m.fromRole === 'guest2').length, 1);
+});
+
+test('abandoned Host room sets idleDestroyAt and is swept after IDLE_ROOM_TTL_MS', () => {
+  const store = new RoomStore();
+  const host = store.createRoom({ mode: 'duo' });
+  const ended = store.markDisconnected(host.code, host.participantId);
+  assert.equal(ended?.phase, 'ended');
+  assert.ok(ended?.idleDestroyAt && ended.idleDestroyAt <= Date.now() + IDLE_ROOM_TTL_MS + 100);
+  const originalNow = Date.now;
+  Date.now = () => ended.idleDestroyAt + 1;
+  try {
+    assert.deepEqual(store.sweepExpired(), [host.code]);
+    assert.equal(store.getActiveRoomCount(), 0);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test('collaborative editor enforces idempotency, pause guard, unique stickers, and personal undo', () => {
+  const { store, code, guest } = duo();
+  const sticker = {
+    instanceId: 'ps-1',
+    stickerId: 'stk-sparkle',
+    emoji: '✨',
+    label: 'Starburst Spark',
+    owner: 'host',
+    xPct: 50,
+    yPct: 50,
+    scale: 1,
+    rotation: 0,
+  };
+
+  const s1 = store.applyEditorOperation(code, 'host', { opId: 'op-1', kind: 'add-sticker', placedSticker: sticker });
+  assert.equal(s1?.editorState.placedStickers.length, 1);
+  // Duplicate opId is idempotent; duplicate instanceId with new opId is rejected
+  const dupOp = store.applyEditorOperation(code, 'host', { opId: 'op-1', kind: 'add-sticker', placedSticker: sticker });
+  assert.equal(dupOp?.editorState.placedStickers.length, 1);
+  assert.equal(store.applyEditorOperation(code, 'host', { opId: 'op-2', kind: 'add-sticker', placedSticker: sticker }), null);
+
+  const s2 = store.applyEditorOperation(code, 'guest', { opId: 'op-3', kind: 'set-caption', value: 'Hello' });
+  assert.equal(s2?.editorState.caption, 'Hello');
+
+  // Personal undo by host removes host sticker without reverting guest caption
+  const afterUndo = store.applyPersonalUndo(code, 'host');
+  assert.equal(afterUndo?.editorState.placedStickers.length, 0);
+  assert.equal(afterUndo?.editorState.caption, 'Hello');
+
+  // Disconnecting guest pauses editor and rejects edits
+  store.markDisconnected(code, guest.participantId);
+  assert.equal(store.applyEditorOperation(code, 'host', { opId: 'op-4', kind: 'set-caption', value: 'Blocked' }), null);
+});
+
+test('retake limit caps retakes per role per pose at 3', () => {
+  const { store, code } = duo();
+  const img = 'data:image/png;base64,QUJD';
+  const init = store.scheduleCountdown(code, 'host', 1);
+  assert.ok(init.ok);
+  assert.ok(store.syncCapturedFrame(code, 'host', 0, init.countdown.attemptId, img));
+  assert.ok(store.syncCapturedFrame(code, 'guest', 0, init.countdown.attemptId, img));
+
+  for (let i = 0; i < 3; i++) {
+    const req = store.requestRetake(code, 'host', 1);
+    assert.ok(req);
+    const sched = store.scheduleCountdown(code, 'host', 1);
+    assert.ok(sched.ok);
+    assert.ok(store.syncCapturedFrame(code, 'host', 0, sched.countdown.attemptId, img));
+  }
+  assert.equal(store.requestRetake(code, 'host', 1), null);
 });

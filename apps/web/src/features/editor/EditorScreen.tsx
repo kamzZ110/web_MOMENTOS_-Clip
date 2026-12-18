@@ -20,6 +20,7 @@ import {
   type TemplateLayoutId,
 } from '@momentos/shared';
 import {
+  formatStripDateStamp,
   renderClassicCompositeDataUrl,
   renderHandFrameCompositeDataUrl,
   restyleHandFrameSlotUrl,
@@ -41,7 +42,6 @@ interface EditorScreenProps {
   roomCapacity?: RoomCapacity;
   takeCount: number;
   frames: CapturedFrame[];
-  retakesRemaining?: number;
   onRetakeFrame?: (frameId: number) => void;
   layout: TemplateLayoutId;
   onChangeLayout: (layout: TemplateLayoutId) => void;
@@ -51,6 +51,8 @@ interface EditorScreenProps {
   onChangeStripTint: (color: string) => void;
   caption: string;
   onChangeCaption: (text: string) => void;
+  showDateStamp: boolean;
+  onChangeShowDateStamp: (show: boolean) => void;
   stickers: StickerItem[];
   placedStickers: PlacedSticker[];
   onAddPlacedSticker: (sticker: StickerItem) => string;
@@ -86,7 +88,6 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   takeCount,
   frames,
   lastPrintedPhotos,
-  retakesRemaining = 3,
   onRetakeFrame,
   layout,
   onChangeLayout,
@@ -96,6 +97,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   onChangeStripTint,
   caption,
   onChangeCaption,
+  showDateStamp,
+  onChangeShowDateStamp,
   stickers,
   placedStickers,
   onAddPlacedSticker,
@@ -137,13 +140,14 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   const [activeTab, setActiveTab] = useState<CustomizeTabId>('stickers');
   const [stickerTab, setStickerTab] = useState<'all' | StickerCategory>('all');
   const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
-  const [disconnectPaused, setDisconnectPaused] = useState(false);
   const [showRetakePicker, setShowRetakePicker] = useState(false);
-  const [showDateStamp, setShowDateStamp] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [selectedSlotIdx, setSelectedSlotIdx] = useState(0);
   const [handPreviewUrl, setHandPreviewUrl] = useState('');
+  const dateStampText = showDateStamp ? formatStripDateStamp(mode) : undefined;
+  const normalizeRotation = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
 
   const isHandFrameOverlayMode = Boolean(
     handFrameSession && handFrameSession.editorLayout !== 'classic-strip'
@@ -162,6 +166,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       stripTint,
       selectedFilter,
       caption,
+      dateStampText,
       stickers: [],
       placedStickers: [],
       format: 'png',
@@ -175,7 +180,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
     return () => {
       active = false;
     };
-  }, [handFrameSession, frames, takeCount, layout, stripTint, selectedFilter, caption]);
+  }, [handFrameSession, frames, takeCount, layout, stripTint, selectedFilter, caption, dateStampText]);
 
   const handleUpdateSlotStyle = async (
     slotIdx: number,
@@ -238,7 +243,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
 
   const liveEditor = realtimeState?.snapshot?.editorState;
   const livePrompt = realtimeState?.snapshot?.retakePrompt;
-  const isPaused = disconnectPaused || Boolean(liveEditor?.pausedByDisconnect);
+  const isPaused = Boolean(liveEditor?.pausedByDisconnect);
 
   const activePreset =
     CLASSIC_TEMPLATE_PRESETS.find((t) => t.id === layout) ??
@@ -336,6 +341,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
   const handleQuickDownload = async () => {
     setIsSaving(true);
     setSavedNotice(false);
+    setSaveError(null);
     setSelectedStickerId(null);
     try {
       const url = handFrameSession
@@ -346,6 +352,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             stripTint,
             selectedFilter,
             caption,
+            dateStampText,
             stickers,
             placedStickers,
             format: 'png',
@@ -358,10 +365,12 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
             stripTint,
             selectedFilter,
             caption,
+            dateStampText,
             stickers,
             placedStickers,
             format: 'png',
           });
+      if (!url) throw new Error('Render hasil gagal.');
       triggerFileDownload(
         url,
         handFrameSession
@@ -370,6 +379,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
       );
       setSavedNotice(true);
       window.setTimeout(() => setSavedNotice(false), 3000);
+    } catch {
+      setSaveError('Gagal menyimpan PNG. Coba lagi atau buka menu Export.');
     } finally {
       setIsSaving(false);
     }
@@ -411,16 +422,15 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 Kanvas dijeda hingga koneksi temanmu pulih kembali.
               </p>
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary-pop"
-              onClick={() => {
-                realtimeClient.resumeFromRecoveryWindow();
-                setDisconnectPaused(false);
-              }}
-            >
-              Pulihkan Koneksi
-            </button>
+            {realtimeState?.transport !== 'websocket' && (
+              <button
+                type="button"
+                className="btn btn-secondary-pop"
+                onClick={() => realtimeClient.retryWebSocketConnection()}
+              >
+                Sambungkan Ulang
+              </button>
+            )}
           </div>
         )}
 
@@ -449,7 +459,6 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 type="button"
                 className="btn btn-primary-pop"
                 style={{ minHeight: 36, padding: '6px 14px', fontSize: '0.82rem' }}
-                disabled={retakesRemaining <= 0}
                 onClick={() => {
                   realtimeClient.decideRetake(livePrompt.requestId, true);
                   onRetakeFrame?.(livePrompt.frameId);
@@ -930,7 +939,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 >
                   {caption || 'MOMENTOS • 2026'}
                 </div>
-                {showDateStamp && (
+                {dateStampText && (
                   <div
                     style={{
                       fontSize: '0.66rem',
@@ -939,12 +948,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                       color: isDarkPaper ? '#E5E7EB' : '#52525B',
                     }}
                   >
-                    {new Intl.DateTimeFormat('id-ID', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    }).format(new Date())}{' '}
-                    · {mode.toUpperCase()}
+                    {dateStampText}
                   </div>
                 )}
               </div>
@@ -1079,7 +1083,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                               return;
                             }
                             onUpdatePlacedSticker(ps.instanceId, {
-                              rotation: ((ps.rotation + 15 + 180) % 360) - 180,
+                              rotation: normalizeRotation(ps.rotation + 15),
                             });
                           }}
                           onPointerDown={(ev) => {
@@ -1260,7 +1264,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                   style={{ minHeight: 26, padding: '2px 8px', fontSize: '0.74rem' }}
                   onClick={() =>
                     onUpdatePlacedSticker(selectedPlaced.instanceId, {
-                      rotation: selectedPlaced.rotation - 15,
+                      rotation: normalizeRotation(selectedPlaced.rotation - 15),
                     })
                   }
                 >
@@ -1272,7 +1276,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                   style={{ minHeight: 26, padding: '2px 8px', fontSize: '0.74rem' }}
                   onClick={() =>
                     onUpdatePlacedSticker(selectedPlaced.instanceId, {
-                      rotation: selectedPlaced.rotation + 15,
+                      rotation: normalizeRotation(selectedPlaced.rotation + 15),
                     })
                   }
                 >
@@ -1345,6 +1349,11 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 }}
               >
                 ✅ Foto berhasil diunduh ke perangkatmu!
+              </div>
+            )}
+            {saveError && (
+              <div role="alert" style={{ fontSize: '0.8rem', fontWeight: 700, color: '#DC2626' }}>
+                ⚠️ {saveError}
               </div>
             )}
 
@@ -1457,28 +1466,6 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                     : 'Pilih satu tab pengaturan di bawah ini.'}
                 </div>
               </div>
-
-              {mode === 'duo' && (
-                <button
-                  type="button"
-                  className={`btn btn-lift ${isPaused ? 'active-pill' : ''}`}
-                  style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.72rem' }}
-                  onClick={() => {
-                    if (realtimeState?.snapshot) {
-                      if (isPaused) {
-                        realtimeClient.resumeFromRecoveryWindow();
-                        setDisconnectPaused(false);
-                      } else {
-                        realtimeClient.simulateDropRecoveryWindow();
-                      }
-                    } else {
-                      setDisconnectPaused((v) => !v);
-                    }
-                  }}
-                >
-                  {isPaused ? '🔄 Pulihkan' : '⏸️ Uji Putus'}
-                </button>
-              )}
             </div>
 
             {/* 5 Clean Tabs */}
@@ -1848,6 +1835,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                   <input
                     id="strip-caption-input"
                     type="text"
+                    maxLength={512}
                     disabled={isPaused}
                     value={caption}
                     placeholder="Tambahkan kenangan singkat..."
@@ -1904,7 +1892,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                   <input
                     type="checkbox"
                     checked={showDateStamp}
-                    onChange={(e) => setShowDateStamp(e.target.checked)}
+                    onChange={(e) => onChangeShowDateStamp(e.target.checked)}
                   />
                 </label>
               </div>

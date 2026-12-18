@@ -9,7 +9,6 @@ export type ScreenId =
   | 'room'
   | 'frame-select'
   | 'camera'
-  | 'review'
   | 'editor'
   | 'export'
   | 'hand-frame'
@@ -22,8 +21,6 @@ export type RoomConnectionState =
   | 'connected'
   | 'reconnecting'
   | 'error';
-
-export type CameraPermissionState = 'granted' | 'denied';
 
 export type PhotoFilterId =
   | 'normal'
@@ -664,10 +661,6 @@ export type ClientToServerMessage =
   | {
       type: 'capture:request';
       takeNumber: number;
-    }
-  | {
-      type: 'capture:ack';
-      attemptId: string;
     }
   | {
       type: 'capture:frame-sync';

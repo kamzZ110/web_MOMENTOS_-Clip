@@ -672,35 +672,7 @@ class MomentosRealtimeClient {
     }
   }
 
-  public simulateDropRecoveryWindow(): void {
-    if (!this.state.snapshot) return;
-    const now = Date.now();
-    const targetRole: ParticipantRole = this.state.role ?? 'guest';
-    const participants = this.state.snapshot.participants.map((p) =>
-      p.role === targetRole
-        ? {
-            ...p,
-            connected: false,
-            ready: false,
-            rejoinExpiresAt: now + 5 * 60 * 1000,
-          }
-        : p
-    );
-    const next: AuthoritativeRoomSnapshot = {
-      ...this.state.snapshot,
-      version: this.state.snapshot.version + 1,
-      connectionState: 'reconnecting',
-      participants,
-      editorState: {
-        ...this.state.snapshot.editorState,
-        pausedByDisconnect: true,
-      },
-    };
-    this.patchState({ snapshot: next });
-    this.broadcastLocalSnapshot(next);
-  }
-
-  public resumeFromRecoveryWindow(): void {
+  private resumeFromRecoveryWindow(): void {
     if (!this.state.snapshot) return;
     const now = Date.now();
     const participants = this.state.snapshot.participants.map((p) => ({
@@ -1010,7 +982,6 @@ class MomentosRealtimeClient {
     pc.ontrack = (ev) => {
       if (this.peers.get(peerRole) !== pc) return;
       const track = ev.track;
-      const stream = ev.streams?.[0] ? new MediaStream([track]) : new MediaStream([track]);
 
       const publishTrack = () => {
         if (this.peers.get(peerRole) !== pc) return;
@@ -1028,9 +999,6 @@ class MomentosRealtimeClient {
         if (this.peers.get(peerRole) === pc) this.recomputePeerDerivedState();
       };
       publishTrack();
-
-      // Suppress unused variable warning while keeping stream reference valid
-      void stream;
     };
 
     const handleHealthChange = () => {

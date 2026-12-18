@@ -19,7 +19,6 @@ interface GestureTrackingOptions {
   enabled: boolean;
   effect: EffectDemo | null;
   prepareEffect?: EffectDemo | null;
-  recording?: boolean;
   duo?: boolean;
   localIsGuest?: boolean;
   mirror?: boolean;
@@ -39,7 +38,7 @@ interface ActiveTrigger {
 }
 
 export function useLiveGestureEffect({
-  videoRef, remoteVideoRef = videoRef, remoteStream = null, enabled, effect, prepareEffect, recording = false, duo = false,
+  videoRef, remoteVideoRef = videoRef, remoteStream = null, enabled, effect, prepareEffect, duo = false,
   localIsGuest = false, mirror = true, localAccessory = false, remoteAccessory = false, retry = 0,
 }: GestureTrackingOptions) {
   const plan = effect ? gesturePlan(effect.id, duo) : null;
@@ -164,7 +163,7 @@ export function useLiveGestureEffect({
       window.cancelAnimationFrame(raf);
       active.current = null;
     };
-  }, [enabled, effect, recording, duo, localIsGuest, local.sample, remote.sample, localHand.sample, remoteHand.sample, retry]);
+  }, [enabled, effect, duo, localIsGuest, local.sample, remote.sample, localHand.sample, remoteHand.sample, retry]);
 
   const getVisual = (now: number): GestureVisual | null => {
     if (!effect || !active.current) return null;

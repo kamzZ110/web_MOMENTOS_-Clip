@@ -29,6 +29,3 @@
 .finder-emblem i{width:26px;height:26px;border:4px double #fae9d2;border-radius:50%}
 @keyframes finder-count{from{opacity:.1;transform:scale(1.18)}to{opacity:1;transform:scale(1)}}
 @media(prefers-reduced-motion:reduce){.hand-counter{animation:none}.hand-meter i{transition:none}}
-
-.hand-composition { margin: 0 0 16px; }
-.hand-composition summary { cursor: pointer; margin-bottom: 10px; }

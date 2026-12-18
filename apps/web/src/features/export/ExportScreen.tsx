@@ -14,6 +14,7 @@ import type {
 } from '@momentos/shared';
 import { InstantCameraRig } from '../../components/InstantCameraRig';
 import {
+  formatStripDateStamp,
   renderClassicCompositeDataUrl,
   renderHandFrameCompositeDataUrl,
   triggerFileDownload,
@@ -29,6 +30,7 @@ interface ExportScreenProps {
   selectedFilter: PhotoFilterId;
   stripTint: string;
   caption: string;
+  showDateStamp?: boolean;
   stickers: StickerItem[];
   placedStickers?: PlacedSticker[];
   handFrameSession?: HandFrameSessionData | null;
@@ -45,6 +47,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
   selectedFilter,
   stripTint,
   caption,
+  showDateStamp = true,
   stickers,
   placedStickers = [],
   handFrameSession,
@@ -63,6 +66,8 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
     ? `momentos-handframe-${handFrameSession.editorLayout}.${format}`
     : `momentos-${isSquad ? 'squad' : mode}-${layout}.${format}`;
 
+  const dateStampText = showDateStamp ? formatStripDateStamp(mode) : undefined;
+
   const renderComposite = () =>
     handFrameSession
       ? renderHandFrameCompositeDataUrl({
@@ -72,6 +77,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
           stripTint,
           selectedFilter,
           caption,
+          dateStampText,
           stickers,
           placedStickers,
           format,
@@ -84,6 +90,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
           stripTint,
           selectedFilter,
           caption,
+          dateStampText,
           stickers,
           placedStickers,
           format,
@@ -106,7 +113,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
     return () => {
       active = false;
     };
-  }, [mode, roomCapacity, takeCount, frames, layout, selectedFilter, stripTint, caption, stickers, placedStickers, format, handFrameSession]);
+  }, [mode, roomCapacity, takeCount, frames, layout, selectedFilter, stripTint, caption, showDateStamp, stickers, placedStickers, format, handFrameSession]);
 
   const handleRealDownload = async () => {
     if (previewReadyRef.current && previewDataUrl) {
@@ -117,6 +124,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
     setStatus('rendering');
     try {
       const url = await renderComposite();
+      if (!url) throw new Error('Render failed');
       previewReadyRef.current = true;
       setPreviewDataUrl(url);
       triggerFileDownload(url, exportFilename);

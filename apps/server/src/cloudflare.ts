@@ -78,6 +78,7 @@ export class MomentosRoomHub {
     const url = new URL(request.url);
 
     if (url.pathname === '/api/health') {
+      this.store.sweepExpired();
       return Response.json({
         ok: true,
         service: '@momentos/cloudflare-hub',
@@ -85,7 +86,7 @@ export class MomentosRoomHub {
         connectedSockets: this.clients.size,
         uptimeSec: Math.round((Date.now() - this.startedAt) / 1000),
         serverTime: Date.now(),
-      });
+      }, { headers: { 'Cache-Control': 'no-store' } });
     }
 
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
@@ -137,6 +138,10 @@ export class MomentosRoomHub {
         });
         return;
       }
+      this.store.sweepExpired();
+      for (const snap of this.store.expireCountdowns(Date.now())) {
+        this.broadcastRoom(snap.code, { type: 'room:snapshot', snapshot: snap });
+      }
       if (parsed.type === 'room:create' && this.store.getActiveRoomCount() >= 128) {
         this.sendJson(conn, {
           type: 'room:error',
@@ -144,10 +149,6 @@ export class MomentosRoomHub {
           message: 'Server room penuh sementara. Coba lagi sebentar.',
         });
         return;
-      }
-      this.store.sweepExpired();
-      for (const snap of this.store.expireCountdowns(Date.now())) {
-        this.broadcastRoom(snap.code, { type: 'room:snapshot', snapshot: snap });
       }
       handleRoomMessage(this.hubContext, conn, parsed);
     });

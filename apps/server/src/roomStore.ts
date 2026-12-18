@@ -507,9 +507,8 @@ export class RoomStore {
       room.expectedRoles.clear();
       room.receivedRoles.clear();
       room.phase = 'ended';
-      room.connectionState = 'error';
-      room.editorState.pausedByDisconnect = true;
       room.version += 1;
+      this.recomputeConnectionState(room, now);
       return this.toPublicSnapshot(room);
     }
     target.rejoinExpiresAt = now + REJOIN_WINDOW_MS;
@@ -901,6 +900,7 @@ export class RoomStore {
       };
       editor.history.push(op);
     } else if (params.kind === 'add-sticker' && params.placedSticker) {
+      if (editor.placedStickers.some((ps) => ps.instanceId === params.placedSticker!.instanceId)) return null;
       const item: PlacedSticker = { ...params.placedSticker, owner: actor };
       editor.placedStickers.push(item);
       editor.history.push({
@@ -962,6 +962,8 @@ export class RoomStore {
         prevValue,
         nextValue: params.value,
       });
+    } else {
+      return null;
     }
 
     editor.editorVersion += 1;

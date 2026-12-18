@@ -197,7 +197,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
 
   const liveSnapshot = realtimeState?.snapshot;
   const isDuo = mode === 'duo';
-  const guestOnThisDevice = isDuo && realtimeState?.role === 'guest';
+  const guestOnThisDevice = isDuo && (realtimeState?.role ?? 'host') !== 'host';
   const duoRoom = isDuo && liveSnapshot?.mode === 'duo' ? liveSnapshot : null;
   const canSetDuoAccessories = !!duoRoom && !!realtimeState?.role;
   const duoAccessories = duoRoom?.flipbookAccessories;
@@ -211,7 +211,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
   const remoteStream = realtimeState?.remoteStream ?? null;
   const gestureTracking = useLiveGestureEffect({
     videoRef, remoteVideoRef, remoteStream, enabled: step === 4 && !useSimulation,
-    effect: recordingGesture, prepareEffect: secondPhase ? firstGesture : secondGesture, recording: isRecording, duo: isDuo, localIsGuest: guestOnThisDevice, mirror,
+    effect: recordingGesture, prepareEffect: secondPhase ? firstGesture : secondGesture, duo: isDuo, localIsGuest: guestOnThisDevice, mirror,
     localAccessory: localAccessory !== 'none', remoteAccessory: remoteAccessory !== 'none', retry: trackingRetry,
   });
   const { getFaces: getLocalFaces, status: localTracking } = gestureTracking.local;
@@ -317,9 +317,22 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
 
   useEffect(() => {
     setRemotePlaying(false);
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = remoteStream;
-    }
+    const el = remoteVideoRef.current;
+    if (!el) return;
+    el.srcObject = remoteStream;
+    if (!remoteStream) return;
+
+    const tryPlay = () => {
+      void el.play().catch(() => {});
+    };
+    const track = remoteStream.getVideoTracks()[0];
+    el.addEventListener('loadedmetadata', tryPlay);
+    track?.addEventListener('unmute', tryPlay);
+    tryPlay();
+    return () => {
+      el.removeEventListener('loadedmetadata', tryPlay);
+      track?.removeEventListener('unmute', tryPlay);
+    };
   }, [remoteStream, step, useSimulation, isDuo]);
 
   useEffect(() => () => countdownTimers.current.forEach((timer) => window.clearTimeout(timer)), []);
@@ -597,17 +610,9 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDownloadGifWithBookCover = async (forceError = false) => {
+  const handleDownloadGifWithBookCover = async () => {
     setGifStatus('rendering');
     setGifProgress(1);
-
-    if (forceError) {
-      window.setTimeout(() => {
-        setGifStatus('error');
-        setGifProgress(0);
-      }, 400);
-      return;
-    }
 
     try {
       const rawPages = playbackFrames;
@@ -635,12 +640,8 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
     }
   };
 
-  const handleDownloadVideo = async (forceError = false) => {
+  const handleDownloadVideo = async () => {
     setMp4Status('rendering');
-    if (forceError) {
-      window.setTimeout(() => setMp4Status('error'), 400);
-      return;
-    }
     try {
       const rawPages = playbackFrames;
       const { blob, ext } = await recordCanvasVideoBlob(rawPages, 12);
@@ -666,7 +667,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
     <div className="page-stack" style={{ maxWidth: step === 4 ? 1440 : 1060, margin: '0 auto' }}>
       <section>
         <StudioProgress steps={FLIPBOOK_STEPS} current={step}
-          lastAvailable={step - 1} onSelect={setStep} disabled={takeActive} />
+          lastAvailable={capturedFrames.length > 0 ? 5 : step - 1} onSelect={setStep} disabled={takeActive} />
 
         {/* =====================================================================
             LANGKAH 1: CARA KERJA & SHOWCASE CONTOH EFEK INTERAKTIF
@@ -1742,7 +1743,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                     className="btn btn-lift"
                     style={{ minHeight: 46, padding: '8px 16px', fontSize: '0.84rem' }}
                     disabled={takeActive}
-                    onClick={() => setstepOrMirror()}
+                    onClick={() => setMirror((m) => !m)}
                   >
                     🪞 {mirror ? 'Mirror ON' : 'Mirror OFF'}
                   </button>
@@ -2305,22 +2306,13 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                         className="btn btn-primary-pop"
                         style={{ flex: 1, minHeight: 46, fontSize: '0.88rem' }}
                         disabled={gifStatus === 'rendering'}
-                        onClick={() => void handleDownloadGifWithBookCover(false)}
+                        onClick={() => void handleDownloadGifWithBookCover()}
                       >
                         {gifStatus === 'rendering'
                           ? `⏳ Menyusun .GIF (${gifProgress}%)...`
                           : gifStatus === 'success'
                             ? '✓ Unduh Lagi (.GIF Buka Buku)'
                             : '💾 Unduh .GIF Buka Buku Cepat'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-lift"
-                        style={{ minHeight: 46, padding: '6px 12px', fontSize: '0.74rem' }}
-                        disabled={gifStatus === 'rendering'}
-                        onClick={() => void handleDownloadGifWithBookCover(true)}
-                      >
-                        Uji Gagal
                       </button>
                     </div>
 
@@ -2357,21 +2349,13 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
                         className="btn btn-secondary-pop"
                         style={{ flex: 1, minHeight: 38, fontSize: '0.8rem' }}
                         disabled={mp4Status === 'rendering'}
-                        onClick={() => void handleDownloadVideo(false)}
+                        onClick={() => void handleDownloadVideo()}
                       >
                         {mp4Status === 'rendering'
                           ? '⏳ Merekam Video...'
                           : mp4Status === 'success'
                             ? `✓ .${lastVideoExt.toUpperCase()} Diunduh`
                             : 'Unduh Video'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ minHeight: 38, padding: '4px 10px', fontSize: '0.72rem' }}
-                        onClick={() => void handleDownloadVideo(true)}
-                      >
-                        Uji Gagal
                       </button>
                     </div>
                     {mp4Status === 'error' && (
@@ -2406,8 +2390,4 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
       </section>
     </div>
   );
-
-  function setstepOrMirror() {
-    setMirror((m) => !m);
-  }
 };
