@@ -174,6 +174,15 @@ export default {
       const id = env.ROOM_HUB.idFromName('global');
       return env.ROOM_HUB.get(id).fetch(request);
     }
-    return env.ASSETS.fetch(request);
+    const assetRes = await env.ASSETS.fetch(request);
+    if (
+      assetRes.status === 404 &&
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      url.pathname.startsWith('/event/') &&
+      !/\.[a-z0-9]+$/i.test(url.pathname)
+    ) {
+      return env.ASSETS.fetch(new Request(new URL('/event/', url), request));
+    }
+    return assetRes;
   },
 };

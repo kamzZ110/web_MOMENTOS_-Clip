@@ -195,6 +195,12 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
   const isOverlayIncompatible = activePreset.incompatibleOverlays.includes(overlayId);
   const activeFrameTotal = capturedFrames.length > 0 ? capturedFrames.length : TOTAL_FRAMES;
 
+  useEffect(() => {
+    if (step !== 4 && step !== 5 && realtimeClient.isMicrophoneEnabled()) {
+      void realtimeClient.attachMicrophone(null).catch(() => {});
+    }
+  }, [step]);
+
   const liveSnapshot = realtimeState?.snapshot;
   const isDuo = mode === 'duo';
   const guestOnThisDevice = isDuo && (realtimeState?.role ?? 'host') !== 'host';
@@ -2387,7 +2393,7 @@ export const FlipbookScreen: React.FC<FlipbookScreenProps> = ({
           </div>
         )}
       </section>
-      {roomCode && step !== 4 && <DuoVoiceControls variant="floating" />}
+      {roomCode && step === 5 && <DuoVoiceControls variant="floating" />}
     </div>
   );
 };

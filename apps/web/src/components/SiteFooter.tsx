@@ -17,8 +17,10 @@ const footerGroups = [
     { screen: 'modes-info', label: 'Mode Solo & Duo' },
     { screen: 'studio-features', label: 'Fitur Studio' },
   ] },
-  { title: 'Bantuan', links: [
+  { title: 'Bantuan & Event', links: [
     { screen: 'how-it-works', label: 'Cara Kerja' },
+    { screen: 'partner', label: 'Kerja Sama Event' },
+    { screen: 'event', label: 'Masuk Kode Event' },
     { screen: 'privacy-info', label: 'Privasi' },
   ] },
 ] as const;

@@ -973,11 +973,10 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     );
   };
 
-  const accessoryRolesToRender: readonly ParticipantRole[] = useMemo(() => {
-    if (!isDuo) return ['host'] as const;
-    if (activeRole !== 'host') return [activeRole] as const;
-    return visibleSlots;
-  }, [isDuo, activeRole, visibleSlots]);
+  const accessoryRolesToRender: readonly ParticipantRole[] = useMemo(
+    () => (isDuo ? [activeRole] : ['host']),
+    [isDuo, activeRole]
+  );
 
   return (
     <div className="page-stack" style={{ maxWidth: 1080, margin: '0 auto' }}>

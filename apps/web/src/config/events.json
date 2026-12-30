@@ -1,0 +1,64 @@
+[
+  {
+    "key": "DEMO-MOMENTOS",
+    "title": "Rina & Dimas Wedding",
+    "hostLabel": "Contoh Booth Event · Momentos Clip",
+    "subtitle": "Selamat datang di photobooth online resepsi kami. Ambil 4 pose terbaikmu, hias dengan stiker khusus acara, lalu simpan langsung ke HP-mu.",
+    "dateLabel": "Sabtu, 20 Desember 2026",
+    "startsAt": "2025-01-01T00:00:00+07:00",
+    "endsAt": "2028-12-31T23:59:59+07:00",
+    "accentColor": "#9E2B59",
+    "allowedModes": ["solo", "duo"],
+    "defaultTakeCount": 4,
+    "defaultLayout": "strip-1x4",
+    "defaultStripTint": "#FAF7F2",
+    "defaultCaption": "#RinaDimas2026 · Momentos Event",
+    "badgeText": "Wedding Showcase",
+    "customStickers": [
+      {
+        "id": "evt-rd-ring",
+        "label": "R & D",
+        "emoji": "💍",
+        "category": "stamp",
+        "badgeText": "R & D"
+      },
+      {
+        "id": "evt-rd-married",
+        "label": "Just Married",
+        "emoji": "🥂",
+        "category": "stamp",
+        "badgeText": "JUST MARRIED"
+      },
+      {
+        "id": "evt-rd-bouquet",
+        "label": "Buket",
+        "emoji": "💐",
+        "category": "sticker"
+      },
+      {
+        "id": "evt-rd-date",
+        "label": "20.12.26",
+        "emoji": "✨",
+        "category": "tape",
+        "badgeText": "20 · 12 · 26"
+      }
+    ]
+  },
+  {
+    "key": "DEMO-SELESAI",
+    "title": "Festival Musik Kampus 2025",
+    "hostLabel": "Arsip Contoh Event Berakhir",
+    "subtitle": "Contoh tampilan ketika masa aktif link & kode event sudah lewat.",
+    "dateLabel": "14 November 2025",
+    "startsAt": "2025-11-13T00:00:00+07:00",
+    "endsAt": "2025-11-17T23:59:59+07:00",
+    "accentColor": "#6B5344",
+    "allowedModes": ["solo"],
+    "defaultTakeCount": 4,
+    "defaultLayout": "grid-2x2",
+    "defaultStripTint": "#FFFFFF",
+    "defaultCaption": "#FestKampus2025",
+    "badgeText": "Event Berakhir",
+    "customStickers": []
+  }
+]

@@ -6,6 +6,8 @@ export type ScreenId =
   | 'modes-info'
   | 'studio-features'
   | 'privacy-info'
+  | 'partner'
+  | 'event'
   | 'room'
   | 'frame-select'
   | 'camera'

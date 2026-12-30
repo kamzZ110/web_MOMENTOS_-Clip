@@ -334,7 +334,9 @@ export async function renderClassicCompositeDataUrl(params: {
     ctx.textAlign = 'right';
     ctx.fillStyle = '#7A6554';
     ctx.font = '700 20px monospace';
-    ctx.fillText('NO. 2026-0411', canvas.width - 42, 62);
+    const now = new Date();
+    const ticketNo = `NO. ${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+    ctx.fillText(ticketNo, canvas.width - 42, 62);
     ctx.textAlign = 'left';
   } else if (isFilm) {
     ctx.fillStyle = '#E09F5A';

@@ -27,6 +27,13 @@ import {
   StudioFeaturesPage,
   PrivacyInfoPage,
 } from '../features/info/InfoPages';
+import { PartnerPage } from '../features/partner/PartnerPage';
+import { EventPage } from '../features/event/EventPage';
+import {
+  extractEventKeyFromUrl,
+  normalizeEventKey,
+  type EventBoothConfig,
+} from '../config/events';
 import { RoomScreen } from '../features/room/RoomScreen';
 import { FrameSelectScreen } from '../features/classic/FrameSelectScreen';
 import { CameraScreen } from '../features/camera/CameraScreen';
@@ -125,7 +132,16 @@ const INITIAL_FRAMES: CapturedFrame[] = [
 ];
 
 export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) => {
-  const [activeScreen, showScreen] = useState<ScreenId>(() => initialScreen ?? screenForPath(window.location.pathname));
+  const [activeScreen, showScreen] = useState<ScreenId>(() =>
+    initialScreen ??
+    (typeof window !== 'undefined' ? screenForPath(window.location.pathname) : 'home')
+  );
+  const [eventUrlKey, setEventUrlKey] = useState<string>(() =>
+    typeof window !== 'undefined'
+      ? extractEventKeyFromUrl(window.location.pathname, window.location.search) ?? ''
+      : ''
+  );
+  const [activeEvent, setActiveEvent] = useState<EventBoothConfig | null>(null);
   useEffect(() => {
     if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const selector = '#main-content section, #main-content .page-intro, #main-content .clean-card, .site-footer-grid';
@@ -174,23 +190,53 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
     if (screen === 'editor' || screen === 'export') return access.resultsReady;
     return true;
   };
-  const setActiveScreen = (screen: ScreenId) => {
+  const setActiveScreen = (screen: ScreenId, options?: { eventKey?: string }) => {
     if (screen === 'camera' && (
       activeScreen === 'frame-select' || realtimeClient.getState().snapshot
     )) studioAccess.current.cameraOpened = true;
     if (!canEnterClassicScreen(screen)) return;
 
-    const path = isPublicScreen(screen) ? publicPages[screen].path : '/booth/';
-    if (window.location.pathname !== path || window.location.search) {
-      window.history.pushState({ screen }, '', path);
-    } else {
-      window.history.replaceState({ screen }, '', path);
+    let path = isPublicScreen(screen) ? publicPages[screen].path : '/booth/';
+    if (screen === 'event') {
+      const nextKey = options?.eventKey !== undefined
+        ? normalizeEventKey(options.eventKey)
+        : eventUrlKey;
+      if (options?.eventKey !== undefined) {
+        setEventUrlKey(nextKey);
+      }
+      path = nextKey ? `/event/?key=${encodeURIComponent(nextKey)}` : '/event/';
+    }
+    if (typeof window !== 'undefined') {
+      const currentFull = `${window.location.pathname}${window.location.search}`;
+      if (currentFull !== path) {
+        window.history.pushState({ screen }, '', path);
+      } else {
+        window.history.replaceState({ screen }, '', path);
+      }
     }
     showScreen(screen);
+  };
+  const handleSyncEventUrlKey = (nextKey: string) => {
+    const normalized = normalizeEventKey(nextKey);
+    setEventUrlKey(normalized);
+    if (typeof window !== 'undefined') {
+      const nextPath = normalized ? `/event/?key=${encodeURIComponent(normalized)}` : '/event/';
+      if (`${window.location.pathname}${window.location.search}` !== nextPath) {
+        window.history.replaceState({ screen: 'event' }, '', nextPath);
+      }
+    }
+  };
+  const handleOpenEventDemo = (key: string) => {
+    setActiveScreen('event', { eventKey: key });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
   useEffect(() => {
     const pop = () => {
       const screen = window.history.state?.screen ?? screenForPath(window.location.pathname);
+      const nextKey = extractEventKeyFromUrl(window.location.pathname, window.location.search) ?? '';
+      setEventUrlKey(nextKey);
       if (canEnterClassicScreen(screen)) showScreen(screen);
       else showScreen('room');
     };
@@ -364,7 +410,19 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
     });
   }, []);
 
-  const startFresh = (nextMode: BoothMode) => {
+  const buildStickersForEvent = (eventConfig: EventBoothConfig | null): StickerItem[] => {
+    const custom = (eventConfig?.customStickers ?? []).map((s) => ({
+      ...s,
+      owner: 'host' as const,
+      active: false,
+    }));
+    const base = DEFAULT_STICKER_LIBRARY.map((s) => ({ ...s, active: false }));
+    return [...custom, ...base];
+  };
+
+  const startFresh = (nextMode: BoothMode, preserveEvent = false) => {
+    const eventToKeep = preserveEvent ? activeEvent : null;
+    if (!preserveEvent) setActiveEvent(null);
     lastPrintedPhotos.current = [];
     studioAccess.current = { modeChosen: true, cameraOpened: false, resultsReady: false };
     currentRoom.current = null;
@@ -373,20 +431,65 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
     setFrames(INITIAL_FRAMES);
     setCameraPose(0);
     setPlacedStickers([]);
-    setStickers(DEFAULT_STICKER_LIBRARY.map(s => ({ ...s, active: false })));
-    setCaption('');
+    setStickers(buildStickersForEvent(eventToKeep));
+    setCaption(eventToKeep?.defaultCaption ?? '');
+    setStripTint(eventToKeep?.defaultStripTint ?? '#FFFFFF');
+    if (eventToKeep) {
+      setLayout(eventToKeep.defaultLayout);
+      setTakeCount(eventToKeep.defaultTakeCount);
+    }
     setShowDateStamp(true);
     setHandFrameSession(null);
     setHandFrameRetake(null);
   };
   const handleStartMode = (nextMode: BoothMode, targetScreen: ScreenId) => {
-    startFresh(nextMode);
+    startFresh(nextMode, false);
     if (targetScreen === 'camera') {
       studioAccess.current.cameraOpened = true;
     }
     setActiveScreen(targetScreen);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  const handleStartEventBooth = (eventConfig: EventBoothConfig, nextMode: BoothMode) => {
+    lastPrintedPhotos.current = [];
+    studioAccess.current = {
+      modeChosen: true,
+      cameraOpened: nextMode === 'solo',
+      resultsReady: false,
+    };
+    currentRoom.current = null;
+    if (realtimeClient.getState().snapshot) realtimeClient.leaveRoom();
+    setActiveEvent(eventConfig);
+    setMode(nextMode);
+    setTakeCount(eventConfig.defaultTakeCount);
+    setLayout(eventConfig.defaultLayout);
+    setStripTint(eventConfig.defaultStripTint);
+    setCaption(eventConfig.defaultCaption);
+    setFrames(INITIAL_FRAMES);
+    setCameraPose(0);
+    setPlacedStickers([]);
+    setStickers(buildStickersForEvent(eventConfig));
+    setShowDateStamp(true);
+    setHandFrameSession(null);
+    setHandFrameRetake(null);
+    setActiveScreen(nextMode === 'solo' ? 'camera' : 'room');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const handleExitEventMode = () => {
+    setActiveEvent(null);
+    setStickers(DEFAULT_STICKER_LIBRARY.map((s) => ({ ...s, active: false })));
+    setCaption('');
+    setStripTint('#FFFFFF');
+  };
+
+  // Mic hanya boleh aktif di layar kamera & edit (dan Flipbook step kamera/edit).
+  const isMicAllowedScreen =
+    activeScreen === 'camera' || activeScreen === 'editor' || activeScreen === 'flipbook';
+  useEffect(() => {
+    if (!isMicAllowedScreen && realtimeClient.isMicrophoneEnabled()) {
+      void realtimeClient.attachMicrophone(null).catch(() => {});
+    }
+  }, [isMicAllowedScreen]);
 
   const handleChangeTakeCount = (count: number) => {
     const clamped = Math.max(1, Math.min(8, Math.round(count) || 2));
@@ -608,6 +711,55 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
 
       <div className="app-shell">
         <main id="main-content" tabIndex={-1}>
+          {activeEvent &&
+            (activeScreen === 'room' ||
+              activeScreen === 'frame-select' ||
+              activeScreen === 'camera' ||
+              activeScreen === 'editor' ||
+              activeScreen === 'export') && (
+              <div
+                className="clean-card card-tone-cream active-event-banner"
+                style={{ borderColor: activeEvent.accentColor }}
+              >
+                <div className="active-event-banner-info">
+                  <span
+                    className="pill-tag"
+                    style={{
+                      background: activeEvent.accentColor,
+                      color: '#FFFFFF',
+                      borderColor: activeEvent.accentColor,
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                    }}
+                  >
+                    Mode Event
+                  </span>
+                  <strong>{activeEvent.title}</strong>
+                  <span className="text-muted" style={{ fontSize: '0.82rem' }}>
+                    {activeEvent.defaultCaption}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-lift"
+                    style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
+                    onClick={() => handleOpenEventDemo(activeEvent.key)}
+                  >
+                    Halaman Event
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-lift"
+                    style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.76rem' }}
+                    onClick={handleExitEventMode}
+                  >
+                    Keluar Mode Event
+                  </button>
+                </div>
+              </div>
+            )}
+
           {activeScreen === 'home' && (
             <HomeScreen
               mode={mode}
@@ -653,10 +805,26 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
             />
           )}
 
+          {activeScreen === 'partner' && (
+            <PartnerPage
+              onSelectScreen={setActiveScreen}
+              onOpenEventDemo={handleOpenEventDemo}
+            />
+          )}
+
+          {activeScreen === 'event' && (
+            <EventPage
+              initialKey={eventUrlKey}
+              onSyncUrlKey={handleSyncEventUrlKey}
+              onStartEventBooth={handleStartEventBooth}
+              onSelectScreen={setActiveScreen}
+            />
+          )}
+
           {activeScreen === 'room' && (
             <RoomScreen
               mode={mode}
-              onChangeMode={startFresh}
+              onChangeMode={(nextMode) => startFresh(nextMode, Boolean(activeEvent))}
               realtimeState={realtimeState}
               onNavigate={setActiveScreen}
             />
@@ -792,18 +960,16 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
           )}
         </main>
       </div>
-      {realtimeState.snapshot?.mode === 'duo' && (
+      {realtimeState.snapshot?.mode === 'duo' && isMicAllowedScreen && (
         <RoomVoiceAudioHost
           remoteAudio={realtimeState.remoteAudioStream}
           remoteAudios={realtimeState.remoteAudioStreams}
         />
       )}
 
-      {realtimeState.snapshot?.mode === 'duo' &&
-        activeScreen !== 'camera' &&
-        activeScreen !== 'flipbook' && (
-          <DuoVoiceControls variant="floating" />
-        )}
+      {realtimeState.snapshot?.mode === 'duo' && activeScreen === 'editor' && (
+        <DuoVoiceControls variant="floating" />
+      )}
 
       <SiteFooter onSelectScreen={setActiveScreen} />
     </>

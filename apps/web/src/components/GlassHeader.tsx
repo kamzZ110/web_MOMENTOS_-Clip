@@ -77,9 +77,21 @@ export const GlassHeader: React.FC<GlassHeaderProps> = ({
           })}
         </nav>
 
-        {/* KANAN UJUNG: Switch Night Mode + Tombol Mulai Booth */}
+        {/* KANAN UJUNG: Switch Night Mode + Tombol Kerja Sama + Mulai Booth */}
         <div className="header-right">
           <ThemeSwitch isNight={isNight} onToggleNight={onToggleNight} />
+
+          <a
+            href={publicPages.partner.path}
+            aria-current={activeScreen === 'partner' ? 'page' : undefined}
+            className={`btn btn-lift header-partner-btn ${
+              activeScreen === 'partner' || activeScreen === 'event' ? 'active-pill' : ''
+            }`}
+            style={{ minHeight: 40, padding: '8px 15px', fontSize: '0.84rem', textDecoration: 'none' }}
+            onClick={(event) => navigate(event, 'partner')}
+          >
+            Kerja Sama
+          </a>
 
           <button
             type="button"

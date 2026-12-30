@@ -21,7 +21,7 @@ try {
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, 'index.html'), html);
   }
-  const rules = ['User-agent: *', 'Disallow: /*?*room=', 'Disallow: /api/'];
+  const rules = ['User-agent: *', 'Disallow: /*?*room=', 'Disallow: /*?*key=', 'Disallow: /api/'];
   if (origin) {
     const urls = Object.values(publicPages).map(page => '<url><loc>' + origin + page.path + '</loc></url>');
     await writeFile('dist/sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls.join('') + '</urlset>');
