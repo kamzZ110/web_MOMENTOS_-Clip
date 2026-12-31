@@ -153,7 +153,7 @@ export const App: React.FC<{ initialScreen?: ScreenId }> = ({ initialScreen }) =
         entry.target.classList.add('clip-revealing');
         observer.unobserve(entry.target);
       }
-    });
+    }, { threshold: 0.08, rootMargin: '0px 0px -40px 0px' });
     const observe = (section: Element) => {
       if (observed.has(section)) return;
       observed.add(section);

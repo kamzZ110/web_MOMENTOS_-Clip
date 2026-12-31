@@ -187,7 +187,7 @@ export const ExportScreen: React.FC<ExportScreenProps> = ({
             )}
 
             {shownStickers.length > 0 && (
-              <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#52525B' }}>
+              <div className="text-muted" style={{ fontSize: '0.84rem', fontWeight: 700 }}>
                 Stiker terpasang: {shownStickers.map((s) => s.emoji).join(' ')}
               </div>
             )}

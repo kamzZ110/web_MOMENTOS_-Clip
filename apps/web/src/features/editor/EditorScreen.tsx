@@ -21,6 +21,7 @@ import {
 } from '@momentos/shared';
 import {
   formatStripDateStamp,
+  formatTicketSerialNumber,
   renderClassicCompositeDataUrl,
   renderHandFrameCompositeDataUrl,
   restyleHandFrameSlotUrl,
@@ -621,7 +622,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                   }}
                 >
                   <span>ADMIT ONE • STUDIO</span>
-                  <span>NO. 2026-0411</span>
+                  <span>{formatTicketSerialNumber()}</span>
                 </div>
               )}
 
@@ -659,8 +660,6 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                   display: 'grid',
                   gridTemplateColumns: isGridOrScrapbook ? '1fr 1fr' : '1fr',
                   gap: isScrapbook ? 12 : isPolaroid ? 12 : 9,
-                  filter: activeFilter.cssFilter,
-                  transition: 'filter 0.25s ease',
                 }}
               >
                 {visibleFrames.map((fr, idx) => (
@@ -696,6 +695,8 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
+                        filter: activeFilter.cssFilter,
+                        transition: 'filter 0.25s ease',
                       }}
                     >
                       {isSquad ? (
@@ -741,6 +742,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                                   gridTemplateRows: '1fr 1fr',
                                   width: '100%',
                                   height: '100%',
+                                  background: isDarkPaper ? '#27272A' : '#EFE9DF',
                                 }}
                               >
                                 <img
@@ -761,19 +763,28 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                                     borderLeft: '2px solid rgba(255,255,255,0.88)',
                                   }}
                                 />
-                                <img
-                                  src={realSquadUrls[2]}
-                                  alt={`Squad 3 Pose ${idx + 1}`}
-                                  draggable={false}
+                                <div
                                   style={{
+                                    gridColumn: '1 / -1',
+                                    display: 'flex',
+                                    justifyContent: 'center',
                                     width: '100%',
                                     height: '100%',
-                                    objectFit: 'cover',
-                                    display: 'block',
-                                    gridColumn: '1 / -1',
                                     borderTop: '2px solid rgba(255,255,255,0.88)',
                                   }}
-                                />
+                                >
+                                  <img
+                                    src={realSquadUrls[2]}
+                                    alt={`Squad 3 Pose ${idx + 1}`}
+                                    draggable={false}
+                                    style={{
+                                      width: '50%',
+                                      height: '100%',
+                                      objectFit: 'cover',
+                                      display: 'block',
+                                    }}
+                                  />
+                                </div>
                               </div>
                             );
                           }
@@ -937,7 +948,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                       : '#18181B',
                   }}
                 >
-                  {caption || 'MOMENTOS • 2026'}
+                  {caption || `MOMENTOS • ${new Date().getFullYear()}`}
                 </div>
                 {dateStampText && (
                   <div
@@ -971,6 +982,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                     onPointerDown={(ev) => {
                       if (isPaused) return;
                       ev.stopPropagation();
+                      try { ev.currentTarget.setPointerCapture?.(ev.pointerId); } catch { /* ignore */ }
                       setSelectedStickerId(ps.instanceId);
                       setActiveTab('stickers');
                       dragStateRef.current = {
@@ -1050,21 +1062,22 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                           }}
                           style={{
                             position: 'absolute',
-                            top: -11,
-                            right: -11,
-                            width: 21,
-                            height: 21,
+                            top: -14,
+                            right: -14,
+                            width: 28,
+                            height: 28,
                             transform: `scale(${invScale})`,
                             borderRadius: '50%',
                             border: '1.5px solid #18181B',
                             background: '#BC4374',
                             color: '#FFFFFF',
-                            fontSize: '0.72rem',
+                            fontSize: '0.8rem',
                             fontWeight: 800,
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                             cursor: 'pointer',
+                            touchAction: 'none',
                             boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
                           }}
                           aria-label="Hapus stiker"
@@ -1088,6 +1101,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                           }}
                           onPointerDown={(ev) => {
                             ev.stopPropagation();
+                            try { ev.currentTarget.setPointerCapture?.(ev.pointerId); } catch { /* ignore */ }
                             suppressRotateClickRef.current = false;
                             dragStateRef.current = {
                               mode: 'rotate',
@@ -1102,21 +1116,22 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                           }}
                           style={{
                             position: 'absolute',
-                            top: -11,
-                            left: -11,
-                            width: 21,
-                            height: 21,
+                            top: -14,
+                            left: -14,
+                            width: 28,
+                            height: 28,
                             transform: `scale(${invScale})`,
                             borderRadius: '50%',
                             border: '1.5px solid #18181B',
                             background: '#FFFFFF',
                             color: '#18181B',
-                            fontSize: '0.68rem',
+                            fontSize: '0.78rem',
                             fontWeight: 800,
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                             cursor: 'ew-resize',
+                            touchAction: 'none',
                             boxShadow: '0 2px 4px rgba(0,0,0,0.18)',
                           }}
                           aria-label="Putar stiker"
@@ -1134,6 +1149,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                           onClick={(ev) => ev.stopPropagation()}
                           onPointerDown={(ev) => {
                             ev.stopPropagation();
+                            try { ev.currentTarget.setPointerCapture?.(ev.pointerId); } catch { /* ignore */ }
                             dragStateRef.current = {
                               mode: 'resize',
                               instanceId: ps.instanceId,
@@ -1149,21 +1165,22 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                           }}
                           style={{
                             position: 'absolute',
-                            bottom: -10,
-                            right: -10,
-                            width: 19,
-                            height: 19,
+                            bottom: -14,
+                            right: -14,
+                            width: 28,
+                            height: 28,
                             transform: `scale(${invScale})`,
-                            borderRadius: 5,
+                            borderRadius: 6,
                             border: '2px solid #18181B',
                             background: '#FFFFFF',
                             color: '#BC4374',
-                            fontSize: '0.66rem',
+                            fontSize: '0.78rem',
                             fontWeight: 900,
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                             cursor: 'nwse-resize',
+                            touchAction: 'none',
                             boxShadow: '0 2px 4px rgba(0,0,0,0.22)',
                           }}
                         >
@@ -1179,6 +1196,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                           onClick={(ev) => ev.stopPropagation()}
                           onPointerDown={(ev) => {
                             ev.stopPropagation();
+                            try { ev.currentTarget.setPointerCapture?.(ev.pointerId); } catch { /* ignore */ }
                             dragStateRef.current = {
                               mode: 'resize',
                               instanceId: ps.instanceId,
@@ -1194,15 +1212,16 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                           }}
                           style={{
                             position: 'absolute',
-                            bottom: -10,
-                            left: -10,
-                            width: 15,
-                            height: 15,
+                            bottom: -13,
+                            left: -13,
+                            width: 26,
+                            height: 26,
                             transform: `scale(${invScale})`,
-                            borderRadius: 4,
+                            borderRadius: 6,
                             border: '2px solid #BC4374',
                             background: '#FFFFFF',
                             cursor: 'nesw-resize',
+                            touchAction: 'none',
                             boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
                           }}
                         />
@@ -1237,7 +1256,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 <button
                   type="button"
                   className="btn"
-                  style={{ minHeight: 26, padding: '2px 8px', fontSize: '0.74rem' }}
+                  style={{ minHeight: 44, padding: '4px 12px', fontSize: '0.76rem' }}
                   onClick={() =>
                     onUpdatePlacedSticker(selectedPlaced.instanceId, {
                       scale: Math.max(0.5, Number((selectedPlaced.scale - 0.15).toFixed(2))),
@@ -1249,7 +1268,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 <button
                   type="button"
                   className="btn"
-                  style={{ minHeight: 26, padding: '2px 8px', fontSize: '0.74rem' }}
+                  style={{ minHeight: 44, padding: '4px 12px', fontSize: '0.76rem' }}
                   onClick={() =>
                     onUpdatePlacedSticker(selectedPlaced.instanceId, {
                       scale: Math.min(2.4, Number((selectedPlaced.scale + 0.15).toFixed(2))),
@@ -1261,7 +1280,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 <button
                   type="button"
                   className="btn"
-                  style={{ minHeight: 26, padding: '2px 8px', fontSize: '0.74rem' }}
+                  style={{ minHeight: 44, padding: '4px 12px', fontSize: '0.76rem' }}
                   onClick={() =>
                     onUpdatePlacedSticker(selectedPlaced.instanceId, {
                       rotation: normalizeRotation(selectedPlaced.rotation - 15),
@@ -1273,7 +1292,7 @@ export const EditorScreen: React.FC<EditorScreenProps> = ({
                 <button
                   type="button"
                   className="btn"
-                  style={{ minHeight: 26, padding: '2px 8px', fontSize: '0.74rem' }}
+                  style={{ minHeight: 44, padding: '4px 12px', fontSize: '0.76rem' }}
                   onClick={() =>
                     onUpdatePlacedSticker(selectedPlaced.instanceId, {
                       rotation: normalizeRotation(selectedPlaced.rotation + 15),

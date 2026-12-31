@@ -38,6 +38,12 @@ export function formatStripDateStamp(mode: BoothMode): string {
   return `${formatted} · ${mode.toUpperCase()}`;
 }
 
+export function formatTicketSerialNumber(date: Date = new Date()): string {
+  return `NO. ${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}${String(
+    date.getDate()
+  ).padStart(2, '0')}`;
+}
+
 interface ClassicPhotoEffects {
   accessory?: {
     id: CameraAccessoryId;
@@ -334,9 +340,7 @@ export async function renderClassicCompositeDataUrl(params: {
     ctx.textAlign = 'right';
     ctx.fillStyle = '#7A6554';
     ctx.font = '700 20px monospace';
-    const now = new Date();
-    const ticketNo = `NO. ${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-    ctx.fillText(ticketNo, canvas.width - 42, 62);
+    ctx.fillText(formatTicketSerialNumber(), canvas.width - 42, 62);
     ctx.textAlign = 'left';
   } else if (isFilm) {
     ctx.fillStyle = '#E09F5A';
@@ -459,9 +463,12 @@ export async function renderClassicCompositeDataUrl(params: {
           ctx.stroke();
           ctx.restore();
         } else if (loadedImgs.length === 3) {
+          ctx.fillStyle = isDarkPaper ? '#27272A' : '#EFE9DF';
+          ctx.fillRect(x, y + halfH, slotW, halfH);
           drawCoverImageInRect(ctx, loadedImgs[0], x, y, halfW, halfH, cssFilter, squadEntries[0].isReal);
           drawCoverImageInRect(ctx, loadedImgs[1], x + halfW, y, halfW, halfH, cssFilter, squadEntries[1].isReal);
-          drawCoverImageInRect(ctx, loadedImgs[2], x, y + halfH, slotW, halfH, cssFilter, squadEntries[2].isReal);
+          // Center the 3rd photo at its captured 4:3 aspect ratio (halfW x halfH) so it is never cropped 8:3.
+          drawCoverImageInRect(ctx, loadedImgs[2], x + halfW / 2, y + halfH, halfW, halfH, cssFilter, squadEntries[2].isReal);
           ctx.save();
           ctx.strokeStyle = 'rgba(255,255,255,0.88)';
           ctx.lineWidth = 2;
@@ -585,7 +592,7 @@ export async function renderClassicCompositeDataUrl(params: {
   } else {
     ctx.fillStyle = isFilm ? '#E09F5A' : isDarkPaper ? '#FAF3EA' : '#18181B';
     ctx.font = isFilm ? '700 22px monospace' : '700 24px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(caption || 'MOMENTOS • 2026', canvas.width / 2, dateStampText ? footerY - 8 : footerY);
+    ctx.fillText(caption || `MOMENTOS • ${new Date().getFullYear()}`, canvas.width / 2, dateStampText ? footerY - 8 : footerY);
     if (dateStampText) {
       ctx.fillStyle = isDarkPaper ? '#D4D4D8' : '#52525B';
       ctx.font = '600 15px "Plus Jakarta Sans", sans-serif';
@@ -608,6 +615,9 @@ function drawCanvasStickers(
   sidePad: number
 ) {
   if (placedStickers.length > 0) {
+    // Match EditorScreen preview widths (276px strip, 356px grid/scrapbook) so sticker size matches WYSIWYG.
+    const previewRefWidth = canvasWidth >= 1000 ? 356 : 276;
+    const stickerScaleRatio = canvasWidth / previewRefWidth;
     for (const ps of placedStickers) {
       const px = (ps.xPct / 100) * canvasWidth;
       const py = (ps.yPct / 100) * canvasHeight;
@@ -620,9 +630,10 @@ function drawCanvasStickers(
 
       if (ps.category === 'stamp' || ps.category === 'tape') {
         const text = `${ps.emoji} ${ps.badgeText ?? ps.label}`;
-        ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
-        const tw = ctx.measureText(text).width + 26;
-        const th = 38;
+        const fontPx = Math.round(11 * stickerScaleRatio);
+        ctx.font = `700 ${fontPx}px ${ps.category === 'stamp' ? 'monospace' : '"Plus Jakarta Sans", sans-serif'}`;
+        const tw = ctx.measureText(text).width + Math.round(18 * stickerScaleRatio);
+        const th = Math.round(fontPx * 1.9);
         ctx.fillStyle = ps.category === 'tape' ? 'rgba(232,156,182,0.92)' : '#FFFDF9';
         drawRoundedRectPath(ctx, -tw / 2, -th / 2, tw, th, ps.category === 'tape' ? 4 : 8);
         ctx.fill();
@@ -632,7 +643,7 @@ function drawCanvasStickers(
         ctx.fillStyle = ps.category === 'stamp' ? '#BC4374' : '#18181B';
         ctx.fillText(text, 0, 1);
       } else {
-        ctx.font = '56px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+        ctx.font = `${Math.round(33.6 * stickerScaleRatio)}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
         ctx.fillText(ps.emoji, 0, 0);
       }
       ctx.restore();

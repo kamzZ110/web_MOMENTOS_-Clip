@@ -1,5 +1,5 @@
 import type { Point } from '../../lib/cameraAccessories';
-import { getTrackingProfile } from '../../lib/trackingFilters';
+import { getTrackingProfile, prefersReducedMotion } from '../../lib/trackingFilters';
 import type { EffectDemo, EffectDemoId } from './effectDemos';
 
 export const DEMO_WIDTH = 640;
@@ -556,7 +556,7 @@ export function drawEffectDemo(
     label(ctx, 'Peserta A', 156, 325, 20, '#fff');
     label(ctx, 'Peserta B', 484, 325, 20, '#fff');
   }
-  if (progress !== null) drawAnimation(ctx, effect, progress);
+  if (progress !== null) drawAnimation(ctx, effect, progress, undefined, prefersReducedMotion());
   else if (gestures[0] && effect.id === 'kiss-relay') heart(ctx, 209, 210, 23, BERRY);
   else if (gestures[0] && effect.id === 'magic-wipe') {
     ctx.fillStyle = '#302636';

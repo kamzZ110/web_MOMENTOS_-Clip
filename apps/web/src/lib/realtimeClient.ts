@@ -73,12 +73,11 @@ const VITE_ENV: Record<string, string | undefined> =
 
 const SESSION_STORAGE_KEY = 'momentos.rejoin.session.v1';
 const WS_URL =
-  VITE_ENV.VITE_WS_URL ||
-  (typeof window !== 'undefined' &&
+  typeof window !== 'undefined' &&
   window.location.hostname !== 'localhost' &&
   window.location.hostname !== '127.0.0.1'
     ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`
-    : 'ws://localhost:4000/ws');
+    : VITE_ENV.VITE_WS_URL || 'ws://localhost:4000/ws';
 const CHUNK_SIZE = 16000;
 const MAX_FRAME_DATA_URL_LENGTH = 3_500_000;
 
